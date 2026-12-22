@@ -102,3 +102,11 @@ dpxwz/unifiedAppTray 最终发布版，作为本 fork 的基线。
   A 路线对应。同一应用 30 秒节流；红点消退后的新事件会再次提醒；
   打开开关的瞬间只标记存量、不补发历史；点击图标消费红点后
   （attentionClickDismiss）自然不再提醒。
+
+## [2.3.1] — 2026-12-23
+
+### 修复
+
+- 适配 DMS 2.2.1：`TrayMenuManager.filterEnvHidden` 改名为 `filterHidden`，
+  优先调用新接口，旧 shell 仍回退到原接口；修复托盘项绑定报
+  `TypeError: Property 'filterEnvHidden' ... is not a function`。

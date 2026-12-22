@@ -149,7 +149,15 @@ PluginComponent {
     readonly property real itemCrossSize: Math.max(root.iconPixels, Math.min(root.iconPixels + root.indicatorLane * 2, root.crossSizeLimit))
     readonly property real indicatorThickness: Math.max(0, (root.itemCrossSize - root.iconPixels) / 2)
     readonly property real itemSize: root.itemCrossSize
-    readonly property var availableTrayItems: TrayMenuManager.filterEnvHidden(SystemTray.items.values || [])
+    readonly property var availableTrayItems: {
+        const items = SystemTray.items.values || [];
+        // DMS 2.2.1 renamed filterEnvHidden -> filterHidden; fall back for older shells.
+        if (typeof TrayMenuManager.filterHidden === "function")
+            return TrayMenuManager.filterHidden(items);
+        if (typeof TrayMenuManager.filterEnvHidden === "function")
+            return TrayMenuManager.filterEnvHidden(items);
+        return items;
+    }
     readonly property var userHiddenTrayItems: {
         SessionData.hiddenTrayIds;
         return root.availableTrayItems.filter(item => SessionData.isHiddenTrayId(root.getTrayItemKey(item)));
