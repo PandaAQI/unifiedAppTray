@@ -103,5 +103,90 @@ eq(
     "scenario: pinned desktop id dedupes with friendly tray title"
 );
 
+// --- sectionForEntry / entryPriority ----------------------------------
+eq(M.sectionForEntry(null), "tray", "section null -> tray");
+eq(M.sectionForEntry({ "kind": "pinned", "isPinned": true }), "app", "section pinned -> app");
+eq(M.sectionForEntry({ "kind": "window", "windowCount": 1 }), "app", "section window -> app");
+eq(M.sectionForEntry({ "kind": "tray", "windowCount": 0 }), "tray", "section idle tray -> tray");
+eq(M.sectionForEntry({ "kind": "tray", "windowCount": 2 }), "app", "section tray with windows -> app");
+eq(M.sectionForEntry({ "kind": "tray", "isPinned": true, "windowCount": 0 }), "app", "section pinned tray -> app");
+eq(M.sectionForEntry({ "kind": "input", "windowCount": 3 }), "tray", "section input method -> tray");
+eq(M.sectionForEntry({ "kind": "overflow", "section": "tray" }), "tray", "section explicit overflow tray");
+eq(M.sectionForEntry({ "kind": "hiddenTrayItem" }), "tray", "section hidden tray -> tray");
+
+const pAttention = M.entryPriority({ "kind": "tray", "needsAttention": true });
+const pMulti = M.entryPriority({ "kind": "window", "windowCount": 2 });
+const pFocused = M.entryPriority({ "kind": "window", "windowCount": 1, "isFocused": true });
+const pRunning = M.entryPriority({ "kind": "window", "windowCount": 1 });
+const pTrayActive = M.entryPriority({ "kind": "tray", "windowCount": 0, "isPassive": false });
+const pPinnedIdle = M.entryPriority({ "kind": "tray", "windowCount": 0, "isPinned": true });
+const pTrayPassive = M.entryPriority({ "kind": "tray", "windowCount": 0, "isPassive": true });
+eq(pAttention > pMulti && pMulti > pFocused && pFocused > pRunning && pRunning > pTrayActive && pTrayActive > pPinnedIdle && pPinnedIdle > pTrayPassive, true, "priority ordering attention > multi > focused > running > active tray > idle pinned > passive tray");
+eq(M.entryPriority({ "kind": "overflow" }), -1, "priority special overflow");
+eq(M.entryPriority({ "kind": "window", "windowCount": 1, "isPinned": true }) > pPinnedIdle, true, "priority running pinned is not demoted");
+
+// --- selectOverflow ----------------------------------------------------
+const mixed = [
+    { "name": "pinnedIdle", "kind": "pinned", "isPinned": true, "windowCount": 0 },
+    { "name": "focused", "kind": "window", "windowCount": 1, "isFocused": true },
+    { "name": "passive", "kind": "tray", "windowCount": 0, "isPassive": true },
+    { "name": "attention", "kind": "tray", "windowCount": 0, "needsAttention": true },
+    { "name": "multi", "kind": "window", "windowCount": 2 },
+    { "name": "activeTray", "kind": "tray", "windowCount": 0, "isPassive": false }
+];
+const noCap = M.selectOverflow(mixed, 0);
+eq(noCap.visible.length === mixed.length && noCap.hidden.length === 0, true, "selectOverflow cap 0 keeps all");
+const underCap = M.selectOverflow(mixed, 6);
+eq(underCap.hidden.length === 0 && underCap.visible.length === 6, true, "selectOverflow at cap keeps all");
+const tight = M.selectOverflow(mixed, 4);
+eq(tight.hidden.map(e => e.name), ["pinnedIdle", "passive", "activeTray"], "selectOverflow folds idle pinned passive tray and plain active tray first");
+eq(tight.visible.map(e => e.name), ["focused", "attention", "multi"], "selectOverflow preserves visible order");
+const oneSlot = M.selectOverflow(mixed, 1);
+eq(oneSlot.visible.length === 0 && oneSlot.hidden.length === 6, true, "selectOverflow cap 1 leaves only overflow slot");
+
+const equalItems = [{ "kind": "window", "windowCount": 1, "name": "a" }, { "kind": "window", "windowCount": 1, "name": "b" }, { "kind": "window", "windowCount": 1, "name": "c" }, { "kind": "window", "windowCount": 1, "name": "d" }];
+const equalCut = M.selectOverflow(equalItems, 3);
+eq(equalCut.visible.map(e => e.name), ["a", "b"], "selectOverflow tie keeps earlier entries");
+eq(equalCut.hidden.map(e => e.name), ["c", "d"], "selectOverflow tie hides tail first");
+
+const passiveFirst = M.selectOverflow([
+    { "name": "pinnedIdle", "kind": "pinned", "isPinned": true, "windowCount": 0 },
+    { "name": "passiveTray", "kind": "tray", "windowCount": 0, "isPassive": true },
+    { "name": "activeTray", "kind": "tray", "windowCount": 0 },
+    { "name": "multi", "kind": "window", "windowCount": 2 }
+], 3);
+eq(passiveFirst.hidden.map(e => e.name), ["pinnedIdle", "passiveTray"], "selectOverflow hides both lows, passive first");
+eq(passiveFirst.visible.map(e => e.name), ["activeTray", "multi"], "selectOverflow keeps active entries");
+
+// --- capsule layout width helpers --------------------------------------
+const L = { "iconSize": 30, "spacing": 6, "capsulePadding": 6, "sectionGap": 4 };
+eq(M.slotWidth(0, L), 0, "slotWidth empty");
+eq(M.slotWidth(1, L), 42, "slotWidth one slot");
+eq(M.slotWidth(3, L), 114, "slotWidth three slots");
+eq(M.layoutWidth(6, 3, L), 340, "layoutWidth two capsules with gap");
+eq(M.layoutWidth(0, 3, L), 114, "layoutWidth tray only");
+eq(M.layoutWidth(2, 0, L), 78, "layoutWidth app only");
+
+const planAll = M.layoutPlan(mixed, 0, { ...L, "extraAppSlots": 1, "extraTraySlots": 1 });
+eq([planAll.appSlots, planAll.traySlots, planAll.overflow], [4, 4, false], "layoutPlan counts sections plus extras");
+const planCapped = M.layoutPlan(mixed, 4, { ...L, "extraAppSlots": 1, "extraTraySlots": 1 });
+eq([planCapped.appSlots, planCapped.traySlots, planCapped.overflowInApp], [4, 2, true], "layoutPlan adds overflow to app capsule");
+const trayOnlyPlan = M.layoutPlan([{ "kind": "tray" }, { "kind": "tray" }, { "kind": "tray" }], 2, L);
+eq([trayOnlyPlan.appSlots, trayOnlyPlan.traySlots, trayOnlyPlan.overflowInApp], [0, 2, false], "layoutPlan puts overflow in tray when no apps");
+
+const fiveApps = Array.from({ length: 5 }, (_, i) => ({ "name": `app${i}`, "kind": "pinned", "isPinned": true, "windowCount": 0 }));
+eq(M.fitMaxVisibleItems(186, fiveApps, L), 5, "fitMaxVisibleItems all fit");
+eq(M.fitMaxVisibleItems(150, fiveApps, L), 4, "fitMaxVisibleItems reserves overflow slot");
+eq(M.fitMaxVisibleItems(149, fiveApps, L), 3, "fitMaxVisibleItems drops below exact width");
+eq(M.fitMaxVisibleItems(42, fiveApps, L), 1, "fitMaxVisibleItems one overflow slot");
+eq(M.fitMaxVisibleItems(41, fiveApps, L), 0, "fitMaxVisibleItems too narrow");
+eq(M.fitMaxVisibleItems(0, [], L), 0, "fitMaxVisibleItems empty list");
+
+const appAndTray = [{ "kind": "pinned", "isPinned": true, "windowCount": 0 }, { "kind": "tray", "windowCount": 0 }];
+eq(M.fitMaxVisibleItems(88, appAndTray, L), 2, "fitMaxVisibleItems two capsules fit");
+eq(M.fitMaxVisibleItems(87, appAndTray, L), 1, "fitMaxVisibleItems falls to app overflow only");
+eq(M.fitMaxVisibleItems(124, appAndTray, { ...L, "extraTraySlots": 1 }), 2, "fitMaxVisibleItems includes hidden restore slot");
+eq(M.fitMaxVisibleItems(87, appAndTray, { ...L, "extraTraySlots": 1 }), 0, "fitMaxVisibleItems hidden restore slot blocks one-slot layout");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

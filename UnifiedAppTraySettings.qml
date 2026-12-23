@@ -98,7 +98,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "autoOverflow"
         label: I18n.tr("按可用宽度自动收纳")
-        description: I18n.tr("分区空间放不下的图标自动收进溢出菜单；关闭后按固定数量上限收纳。")
+        description: I18n.tr("分区空间变窄时自动压缩收起图标，优先保留活跃应用；关闭后只按固定数量上限收纳。")
         defaultValue: true
     }
 
@@ -119,7 +119,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "showOverflowBadge"
         label: I18n.tr("溢出数量角标")
-        description: I18n.tr("超出最大显示数量时，在省略号按钮上显示 +N 角标。")
+        description: I18n.tr("有图标被收进溢出菜单时，在按钮上显示 +N 数量角标；点开是带图标和名称的网格菜单。")
         defaultValue: true
     }
 
@@ -136,6 +136,20 @@ PluginSettings {
         font.pixelSize: Theme.fontSizeMedium
         font.weight: Theme.fontWeightMedium
         color: Theme.surfaceText
+    }
+
+    ToggleSetting {
+        settingKey: "glassBackdrop"
+        label: I18n.tr("分区毛玻璃胶囊")
+        description: I18n.tr("给应用区和系统托盘区各套一层半透明胶囊并请求合成器模糊；模糊不可用时退回半透明底色和细描边，仍保证图标可读。")
+        defaultValue: true
+    }
+
+    ToggleSetting {
+        settingKey: "monochromeTray"
+        label: I18n.tr("托盘图标单色化")
+        description: I18n.tr("系统托盘图标统一成跟随主题的单色线条风格，只有需要关注的红点保留颜色；彩色应用图标不受影响。")
+        defaultValue: true
     }
 
     ToggleSetting {
@@ -160,17 +174,17 @@ PluginSettings {
     ToggleSetting {
         settingKey: "enlargeOnHover"
         label: I18n.tr("悬停放大")
-        description: I18n.tr("鼠标悬停时放大图标，模拟 Dock 的悬停效果。")
+        description: I18n.tr("鼠标悬停时轻微放大并抬亮图标，给一点柔和的反馈。")
         defaultValue: true
     }
 
     SliderSetting {
         settingKey: "enlargePercentage"
         label: I18n.tr("悬停放大比例")
-        description: I18n.tr("悬停时图标相对原始大小的百分比。")
-        defaultValue: 125
+        description: I18n.tr("悬停时图标相对原始大小的百分比；上限 120%，旧配置里更高的值也按 120% 显示。")
+        defaultValue: 120
         minimum: 105
-        maximum: 160
+        maximum: 120
         unit: "%"
     }
 
@@ -197,7 +211,7 @@ PluginSettings {
     SliderSetting {
         settingKey: "maxVisibleItems"
         label: I18n.tr("最大显示数量")
-        description: I18n.tr("0 表示全部显示。超出数量的应用会收进末尾的省略号菜单。")
+        description: I18n.tr("0 表示全部显示。超出数量时优先保留活跃窗口、多窗口应用和需要关注的项，空闲固定应用与被动托盘项先收进菜单。")
         defaultValue: 0
         minimum: 0
         maximum: 30

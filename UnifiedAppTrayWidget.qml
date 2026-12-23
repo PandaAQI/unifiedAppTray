@@ -19,6 +19,148 @@ PluginComponent {
 
     layerNamespacePlugin: "unified-app-tray"
 
+    component SectionSurface: Rectangle {
+    // One translucent capsule for a bar section (apps or system tray).
+    // Registers itself with DMS's compositor blur region when blur is available;
+    // otherwise the more opaque translucent fill keeps icons readable.
+        id: surface
+
+        property var hostRoot: null
+
+        readonly property bool blurAllowed: !!hostRoot
+            && hostRoot.glassBackdrop !== false
+            && BlurService.enabled
+            && !!hostRoot.blurBarWindow
+            && typeof hostRoot.blurBarWindow.registerBlurWidget === "function"
+        readonly property var blurWindow: blurAllowed && visible && width > 0 && height > 0
+            ? hostRoot.blurBarWindow
+            : null
+        readonly property bool blurActive: blurWindow !== null
+        property var _registeredWindow: null
+
+        // Rounded ends match the pill height; DMS reads these aliases when
+        // rebuilding the background blur region.
+        readonly property real blurRadius: Math.min(width, height) / 2
+        readonly property real blurTopLeftRadius: blurRadius
+        readonly property real blurTopRightRadius: blurRadius
+        readonly property real blurBottomLeftRadius: blurRadius
+        readonly property real blurBottomRightRadius: blurRadius
+
+        radius: blurRadius
+        antialiasing: true
+        color: "transparent"
+        gradient: Gradient {
+            GradientStop {
+                position: 0
+                color: surface.topTint
+            }
+            GradientStop {
+                position: 1
+                color: surface.bottomTint
+            }
+        }
+        border.width: 1
+        border.color: surface.blurActive && BlurService.borderColor.a > 0.01
+            ? BlurService.borderColor
+            : Theme.withAlpha(Theme.outline, Theme.isLightMode ? 0.26 : 0.34)
+
+        readonly property color topTint: {
+            const light = Theme.isLightMode;
+            const base = light ? Theme.surfaceContainerLow : Theme.surfaceContainerHigh;
+            const alpha = surface.blurActive
+                ? (light ? 0.70 : 0.66)
+                : (light ? 0.90 : 0.86);
+            return surface.tint(base, Theme.primary, light ? 0.05 : 0.08, alpha);
+        }
+        readonly property color bottomTint: {
+            const light = Theme.isLightMode;
+            const base = Theme.surfaceContainer;
+            const alpha = surface.blurActive
+                ? (light ? 0.62 : 0.58)
+                : (light ? 0.86 : 0.82);
+            return surface.tint(base, Theme.primary, 0.03, alpha);
+        }
+
+        function tint(base, accent, amount, alpha) {
+            const t = Math.max(0, Math.min(1, amount));
+            return Qt.rgba(
+                base.r + (accent.r - base.r) * t,
+                base.g + (accent.g - base.g) * t,
+                base.b + (accent.b - base.b) * t,
+                Math.max(0, Math.min(1, alpha))
+            );
+        }
+
+        function syncBlurRegistration() {
+            const target = surface.blurWindow;
+            if (surface._registeredWindow === target)
+                return;
+            if (surface._registeredWindow
+                    && typeof surface._registeredWindow.unregisterBlurWidget === "function")
+                surface._registeredWindow.unregisterBlurWidget(surface);
+            surface._registeredWindow = target;
+            if (target && typeof target.registerBlurWidget === "function") {
+                target.registerBlurWidget(surface);
+                target.refreshBlurRegion?.();
+            }
+        }
+
+        onBlurWindowChanged: syncBlurRegistration()
+        Component.onCompleted: syncBlurRegistration()
+        Component.onDestruction: {
+            blurGeometryTimer.stop();
+            if (surface._registeredWindow
+                    && typeof surface._registeredWindow.unregisterBlurWidget === "function")
+                surface._registeredWindow.unregisterBlurWidget(surface);
+            surface._registeredWindow = null;
+        }
+
+        // DMS stores the rounded blur rect; re-submit it after geometry settles.
+        Timer {
+            id: blurGeometryTimer
+            interval: 16
+            repeat: false
+            onTriggered: {
+                if (surface._registeredWindow)
+                    surface._registeredWindow.refreshBlurRegion?.();
+            }
+        }
+        onXChanged: {
+            if (surface._registeredWindow)
+                blurGeometryTimer.restart();
+        }
+        onYChanged: {
+            if (surface._registeredWindow)
+                blurGeometryTimer.restart();
+        }
+        onWidthChanged: {
+            if (surface._registeredWindow)
+                blurGeometryTimer.restart();
+        }
+        onHeightChanged: {
+            if (surface._registeredWindow)
+                blurGeometryTimer.restart();
+        }
+        onRadiusChanged: {
+            if (surface._registeredWindow)
+                blurGeometryTimer.restart();
+        }
+
+        // Hairline inner highlight along the top edge for a glass rim.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: 1
+            anchors.leftMargin: surface.radius
+            anchors.rightMargin: surface.radius
+            height: 1
+            radius: 0.5
+            color: Theme.withAlpha("#ffffff", Theme.isLightMode ? 0.55 : 0.18)
+            visible: surface.blurActive
+        }
+    }
+
     property int _desktopEntriesUpdateTrigger: 0
     property int _toplevelsUpdateTrigger: 0
     property int _appIdSubstitutionsTrigger: 0
@@ -109,14 +251,24 @@ PluginComponent {
     // Injected by DMS's SurfaceWidgetHost binding model — the along-axis
     // size actually available to this widget's bar section. 0 = unknown.
     property real sectionAvailablePrimarySize: 0
+    // Injected by DMS's flexible width layout: the along-axis size the section
+    // actually allotted to this widget (0 before the first layout pass).
+    property real allottedPrimarySize: 0
     readonly property bool dimPassiveItems: root.cfg.dimPassiveItems !== false
+    readonly property bool glassBackdrop: root.cfg.glassBackdrop !== false
+    readonly property bool monochromeTray: root.cfg.monochromeTray !== false
     readonly property bool enlargeOnHover: root.cfg.enlargeOnHover !== false
     readonly property int enlargePercentage: {
-        const value = Number(root.cfg.enlargePercentage ?? 125);
+        const value = Number(root.cfg.enlargePercentage ?? 120);
         if (isNaN(value))
-            return 125;
+            return 120;
         return Math.max(105, Math.min(160, value));
     }
+    // Hover feedback stays calm: even an older saved value above 120 renders
+    // at the 120% cap instead of colliding with neighbouring icons.
+    readonly property real hoverScaleRatio: root.enlargeOnHover
+        ? Math.min(root.enlargePercentage, 120) / 100
+        : 1
     readonly property int iconSizePercent: {
         const value = Number(root.cfg.iconSizePercent ?? 100);
         if (isNaN(value))
@@ -136,11 +288,6 @@ PluginComponent {
         return Math.max(0, Math.min(50, value));
     }
 
-    // The cap actually used when slicing displayed entries: the explicit
-    // setting, optionally tightened by what fits in the section's
-    // available width (DMS injects sectionAvailablePrimarySize).
-    readonly property int effectiveMaxItems: root.maxVisibleItems
-
     readonly property real baseIconPixels: Theme.barIconSize(root.barThickness, undefined, root.barConfig?.maximizeWidgetIcons, root.barConfig?.iconScale)
     readonly property real iconPixels: Math.max(8, Math.round(root.baseIconPixels * root.iconSizePercent / 100))
     // Mirror the dock's indicator lane so icons sit on the same optical grid.
@@ -149,6 +296,50 @@ PluginComponent {
     readonly property real itemCrossSize: Math.max(root.iconPixels, Math.min(root.iconPixels + root.indicatorLane * 2, root.crossSizeLimit))
     readonly property real indicatorThickness: Math.max(0, (root.itemCrossSize - root.iconPixels) / 2)
     readonly property real itemSize: root.itemCrossSize
+
+    // Two translucent capsules: per-section padding along the bar axis and a
+    // small gap between the app capsule and the tray capsule.
+    readonly property real capsulePadding: Math.max(4, Math.round(root.iconPixels * 0.18))
+    readonly property real sectionGap: Math.max(3, Math.round(root.iconPixels * 0.12))
+    readonly property real barDpr: root.parentScreen ? CompositorService.getScreenScale(root.parentScreen) : 1
+    // Keep in lockstep with BarPill's own outer horizontal padding so the
+    // natural/minimum widths line up with the DMS flexible layout.
+    readonly property real pillHorizontalPadding: Theme.snap((root.barConfig?.widgetPadding ?? SettingsData.barWidgetPaddingDefault) * (root.widgetThickness / 30), root.barDpr)
+    readonly property var layoutOptions: ({
+        "iconSize": root.iconPixels,
+        "spacing": root.itemSpacingSetting,
+        "capsulePadding": root.capsulePadding,
+        "sectionGap": root.sectionGap,
+        "extraAppSlots": root.showLauncherButton ? 1 : 0,
+        "extraTraySlots": (root.hiddenTrayEntries?.length ?? 0) > 0 ? 1 : 0
+    })
+    // Width wanted by all items (honouring only an explicit maxVisibleItems).
+    readonly property real naturalContentSize: {
+        const plan = Matching.layoutPlan(root.unifiedItems || [], root.maxVisibleItems, root.layoutOptions);
+        return Matching.layoutWidth(plan.appSlots, plan.traySlots, root.layoutOptions);
+    }
+    readonly property real naturalPrimarySize: Theme.snap(root.naturalContentSize + root.pillHorizontalPadding * 2, root.barDpr)
+    // Smallest useful width: one overflow slot plus any launcher/restore slot.
+    readonly property real minimumContentSize: {
+        const plan = Matching.layoutPlan(root.unifiedItems || [], 1, root.layoutOptions);
+        return Matching.layoutWidth(plan.appSlots, plan.traySlots, root.layoutOptions);
+    }
+    readonly property real minimumPrimarySize: Theme.snap((root.autoOverflow ? root.minimumContentSize : root.naturalContentSize) + root.pillHorizontalPadding * 2, root.barDpr)
+    readonly property bool layoutShrunk: root.autoOverflow
+        && root.allottedPrimarySize > 0
+        && root.allottedPrimarySize + 0.5 < root.naturalPrimarySize
+
+    // The actual cap used when building displayed entries: explicit setting,
+    // tightened by what fits in the width DMS allotted (autoOverflow only).
+    readonly property int effectiveMaxItems: {
+        const explicit = root.maxVisibleItems;
+        if (!root.layoutShrunk)
+            return explicit;
+        const availableContent = Math.max(0, root.allottedPrimarySize - root.pillHorizontalPadding * 2);
+        const fit = Matching.fitMaxVisibleItems(availableContent, root.unifiedItems || [], root.layoutOptions);
+        const fitted = Math.max(1, fit);
+        return explicit > 0 ? Math.min(explicit, fitted) : fitted;
+    }
     readonly property var availableTrayItems: {
         const items = SystemTray.items.values || [];
         // DMS 2.2.1 renamed filterEnvHidden -> filterHidden; fall back for older shells.
@@ -196,6 +387,8 @@ PluginComponent {
     readonly property var windowGroups: buildWindowGroups(sortedToplevels)
     readonly property var unifiedItems: buildUnifiedItems()
     readonly property var displayedItems: buildDisplayedItems()
+    readonly property var displayedAppItems: (root.displayedItems || []).filter(item => Matching.sectionForEntry(item) === "app")
+    readonly property var displayedTrayItems: (root.displayedItems || []).filter(item => Matching.sectionForEntry(item) === "tray")
 
     // The set of tray keys currently carrying a NeedsAttention badge.
     // Pure data binding; the dispatch below is the only side-effecting
@@ -449,20 +642,56 @@ PluginComponent {
             Row {
                 id: row
                 anchors.centerIn: parent
-                spacing: root.itemSpacingSetting
+                spacing: root.sectionGap
 
-                Loader {
-                    active: root.showLauncherButton
-                    visible: active
-                    sourceComponent: launcherButtonComponent
+                SectionSurface {
+                    id: appCapsule
+                    hostRoot: root
+                    visible: root.displayedAppItems.length > 0 || root.showLauncherButton
+                    width: appRow.implicitWidth + root.capsulePadding * 2
+                    height: root.itemSize
+
+                    Row {
+                        id: appRow
+                        anchors.centerIn: parent
+                        spacing: root.itemSpacingSetting
+
+                        Loader {
+                            active: root.showLauncherButton
+                            visible: active
+                            sourceComponent: launcherButtonComponent
+                        }
+
+                        Repeater {
+                            model: ScriptModel {
+                                values: root.displayedAppItems
+                                objectProp: "key"
+                            }
+                            delegate: unifiedDelegate
+                        }
+                    }
                 }
 
-                Repeater {
-                    model: ScriptModel {
-                        values: root.displayedItems
-                        objectProp: "key"
+                SectionSurface {
+                    id: trayCapsule
+                    hostRoot: root
+                    visible: root.displayedTrayItems.length > 0
+                    width: trayRow.implicitWidth + root.capsulePadding * 2
+                    height: root.itemSize
+
+                    Row {
+                        id: trayRow
+                        anchors.centerIn: parent
+                        spacing: root.itemSpacingSetting
+
+                        Repeater {
+                            model: ScriptModel {
+                                values: root.displayedTrayItems
+                                objectProp: "key"
+                            }
+                            delegate: unifiedDelegate
+                        }
                     }
-                    delegate: unifiedDelegate
                 }
             }
         }
@@ -476,20 +705,56 @@ PluginComponent {
             Column {
                 id: column
                 anchors.centerIn: parent
-                spacing: root.itemSpacingSetting
+                spacing: root.sectionGap
 
-                Loader {
-                    active: root.showLauncherButton
-                    visible: active
-                    sourceComponent: launcherButtonComponent
+                SectionSurface {
+                    id: appCapsuleV
+                    hostRoot: root
+                    visible: root.displayedAppItems.length > 0 || root.showLauncherButton
+                    width: root.itemSize
+                    height: appColumn.implicitHeight + root.capsulePadding * 2
+
+                    Column {
+                        id: appColumn
+                        anchors.centerIn: parent
+                        spacing: root.itemSpacingSetting
+
+                        Loader {
+                            active: root.showLauncherButton
+                            visible: active
+                            sourceComponent: launcherButtonComponent
+                        }
+
+                        Repeater {
+                            model: ScriptModel {
+                                values: root.displayedAppItems
+                                objectProp: "key"
+                            }
+                            delegate: unifiedDelegate
+                        }
+                    }
                 }
 
-                Repeater {
-                    model: ScriptModel {
-                        values: root.displayedItems
-                        objectProp: "key"
+                SectionSurface {
+                    id: trayCapsuleV
+                    hostRoot: root
+                    visible: root.displayedTrayItems.length > 0
+                    width: root.itemSize
+                    height: trayColumn.implicitHeight + root.capsulePadding * 2
+
+                    Column {
+                        id: trayColumn
+                        anchors.centerIn: parent
+                        spacing: root.itemSpacingSetting
+
+                        Repeater {
+                            model: ScriptModel {
+                                values: root.displayedTrayItems
+                                objectProp: "key"
+                            }
+                            delegate: unifiedDelegate
+                        }
                     }
-                    delegate: unifiedDelegate
                 }
             }
         }
@@ -506,12 +771,26 @@ PluginComponent {
                 anchors.centerIn: parent
                 width: root.iconPixels
                 height: root.iconPixels
-                scale: root.enlargeOnHover && launcherMouse.containsMouse ? root.enlargePercentage / 100 : 1
+                scale: root.enlargeOnHover && launcherMouse.containsMouse ? root.hoverScaleRatio : 1
 
                 Behavior on scale {
                     NumberAnimation {
                         duration: Theme.shortDuration
                         easing.type: Easing.OutCubic
+                    }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.fullRadius(width, height)
+                    color: Theme.withAlpha(Theme.primary, launcherMouse.containsMouse
+                        ? (Theme.isLightMode ? 0.14 : 0.18)
+                        : 0)
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.shortDuration
+                        }
                     }
                 }
 
@@ -544,6 +823,14 @@ PluginComponent {
             readonly property bool isHiddenRecovery: entry.kind === "hidden"
             readonly property bool isSpecialButton: isOverflow || isHiddenRecovery
             readonly property string barEdge: root.axis?.edge || "top"
+            readonly property string entrySection: Matching.sectionForEntry(entry)
+            readonly property bool isTraySection: entrySection === "tray"
+            // Tray-only monochrome treatment keeps full-colour pinned/running
+            // app icons intact while giving tray glyphs one readable style.
+            readonly property bool trayMonochrome: root.monochromeTray
+                && isTraySection
+                && !isSpecialButton
+            readonly property int overflowCount: (entry.hiddenItems || []).length
             readonly property real dotSize: Math.max(4, Math.round(root.iconPixels * 0.1))
             readonly property int dotCount: {
                 if (isSpecialButton || !root.showIndicators)
@@ -551,10 +838,37 @@ PluginComponent {
                 const count = Number(entry.windowCount || 0);
                 return count > 0 ? Math.min(4, count) : 0;
             }
-            readonly property real hoverScale: root.enlargeOnHover && mouseArea.containsMouse ? root.enlargePercentage / 100 : 1
-            // Always draw the icon exactly as the app provides it. Applying the
-            // tray tint here is what turned Steam into a flat grey circle that
-            // never changed when a window opened.
+            readonly property bool hovered: mouseArea.containsMouse
+            readonly property real hoverScale: !isSpecialButton && root.enlargeOnHover && hovered ? root.hoverScaleRatio : 1
+            // Pinned apps without a window step back one level; passive tray
+            // items step back further when dimming is enabled. Hover restores
+            // full opacity for readability.
+            readonly property bool pinnedIdle: !isSpecialButton
+                && entry.isPinned === true
+                && Number(entry.windowCount || 0) <= 0
+            readonly property real idleOpacity: pinnedIdle
+                ? 0.68
+                : (entry.isPassive === true && root.dimPassiveItems ? 0.55 : 1)
+            readonly property real effectiveOpacity: hovered ? 1 : idleOpacity
+            readonly property bool activeApp: !isSpecialButton
+                && entrySection === "app"
+                && (entry.isFocused === true || dotCount > 0)
+            // Lift only into the free margin the scaled icon leaves inside
+            // the capsule, so calm hover never covers the glass border.
+            readonly property real hoverLift: Math.max(0, Math.min(1,
+                (root.itemSize - root.iconPixels * root.hoverScaleRatio) / 2))
+            readonly property real hoverShiftX: {
+                if (!hovered || isSpecialButton || !root.isVertical || root.dragState?.dragging)
+                    return 0;
+                return barEdge === "right" ? hoverLift : -hoverLift;
+            }
+            readonly property real hoverShiftY: {
+                if (!hovered || isSpecialButton || root.isVertical || root.dragState?.dragging)
+                    return 0;
+                return barEdge === "bottom" ? hoverLift : -hoverLift;
+            }
+            // Always draw the icon exactly as the app provides it; the
+            // monochrome tray effect is opt-out via `monochromeTray`.
             readonly property string iconUrl: entry.iconSource || ""
             readonly property bool needsAttention: entry.needsAttention === true
             readonly property bool isPassive: entry.isPassive === true
@@ -604,15 +918,17 @@ PluginComponent {
                 width: root.iconPixels
                 height: root.iconPixels
                 scale: delegateRoot.isSpecialButton ? 1 : delegateRoot.hoverScale
-                // Follows an active drag: the dragged icon glides under the
-                // cursor while siblings slide out of the way.
+                // Follows an active drag along the bar axis and adds a tiny
+                // lift away from the bar edge while hovered.
                 transform: Translate {
-                    x: root.isVertical ? 0 : delegateRoot.dragShift
-                    y: root.isVertical ? delegateRoot.dragShift : 0
+                    x: root.isVertical
+                        ? delegateRoot.hoverShiftX
+                        : delegateRoot.dragShift
+                    y: root.isVertical
+                        ? delegateRoot.dragShift
+                        : delegateRoot.hoverShiftY
                 }
-                // SNI Passive items are registered but idle (no windows);
-                // dim them so active work stays visually loud.
-                opacity: delegateRoot.isPassive && root.dimPassiveItems && !mouseArea.containsMouse ? 0.55 : 1
+                opacity: delegateRoot.effectiveOpacity
 
                 Behavior on scale {
                     NumberAnimation {
@@ -627,9 +943,44 @@ PluginComponent {
                     }
                 }
 
+                // Active running/focused app gets a soft theme-primary capsule.
+                Rectangle {
+                    id: activeHighlight
+                    anchors.fill: parent
+                    radius: Theme.fullRadius(width, height)
+                    color: Theme.withAlpha(Theme.primary, delegateRoot.entry.isFocused === true
+                        ? (Theme.isLightMode ? 0.22 : 0.30)
+                        : (Theme.isLightMode ? 0.12 : 0.16))
+                    border.width: delegateRoot.entry.isFocused === true ? 1 : 0
+                    border.color: Theme.withAlpha(Theme.primary, Theme.isLightMode ? 0.38 : 0.48)
+                    visible: delegateRoot.activeApp
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.shortDuration
+                        }
+                    }
+                }
+
+                // Calm hover highlight for regular icons.
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.cornerRadius
+                    radius: Theme.fullRadius(width, height)
+                    color: Theme.withAlpha(Theme.primary, delegateRoot.hovered && !delegateRoot.isSpecialButton
+                        ? (Theme.isLightMode ? 0.14 : 0.18)
+                        : 0)
+                    visible: !delegateRoot.isSpecialButton
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.shortDuration
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.fullRadius(width, height)
                     color: Theme.withAlpha(Theme.primary, mouseArea.containsMouse ? 0.2 : 0.1)
                     visible: delegateRoot.isSpecialButton
 
@@ -647,6 +998,16 @@ PluginComponent {
                     color: Theme.widgetTextColor
                     rotation: delegateRoot.isOverflow && !root.isVertical ? -90 : 0
                     visible: delegateRoot.isSpecialButton
+                        && !(delegateRoot.isOverflow && root.showOverflowBadge)
+                }
+
+                StyledText {
+                    anchors.centerIn: parent
+                    visible: delegateRoot.isOverflow && root.showOverflowBadge
+                    text: "+" + delegateRoot.overflowCount
+                    font.pixelSize: Math.max(9, Math.round(root.iconPixels * 0.36))
+                    font.weight: Theme.fontWeightMedium
+                    color: Theme.widgetTextColor
                 }
 
                 IconImage {
@@ -658,6 +1019,12 @@ PluginComponent {
                     smooth: true
                     mipmap: true
                     visible: !delegateRoot.isSpecialButton && status === Image.Ready
+                    layer.enabled: delegateRoot.trayMonochrome
+                    layer.effect: MultiEffect {
+                        saturation: delegateRoot.trayMonochrome ? -1 : 0
+                        colorization: delegateRoot.trayMonochrome ? 1 : 0
+                        colorizationColor: Theme.widgetTextColor
+                    }
                 }
 
                 DIcon {
@@ -671,16 +1038,18 @@ PluginComponent {
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.cornerRadius
-                    color: Theme.surfaceLight
+                    color: delegateRoot.trayMonochrome ? "transparent" : Theme.surfaceLight
                     border.width: 1
-                    border.color: Theme.primarySelected
+                    border.color: delegateRoot.trayMonochrome
+                        ? Theme.withAlpha(Theme.outline, 0.45)
+                        : Theme.primarySelected
                     visible: !delegateRoot.isSpecialButton && !iconImg.visible && entry.kind !== "input"
 
                     StyledText {
                         anchors.centerIn: parent
                         text: entry.fallbackText || "?"
                         font.pixelSize: Math.max(8, Math.round(root.iconPixels * 0.4))
-                        color: Theme.primary
+                        color: delegateRoot.trayMonochrome ? Theme.widgetTextColor : Theme.primary
                         font.weight: Theme.fontWeightMedium
                     }
                 }
@@ -728,24 +1097,6 @@ PluginComponent {
                             duration: 900
                             easing.type: Easing.InOutQuad
                         }
-                    }
-                }
-            }
-
-            // Light this icon while one of its windows is focused or running,
-            // matching the dock's colorizeActive state layer without hurting
-            // the icon's own colours.
-            Rectangle {
-                anchors.fill: iconSlot
-                radius: Theme.cornerRadius
-                color: Theme.withAlpha(Theme.primary, Theme.stateLayerPressed)
-                visible: !delegateRoot.isSpecialButton && (entry.isFocused === true || delegateRoot.dotCount > 0)
-                z: -1
-                scale: iconSlot.scale
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: Theme.shortDuration
                     }
                 }
             }
@@ -927,6 +1278,10 @@ PluginComponent {
         // un-draggable until the app fully quits. Judge by isPinned first.
         if (entry.isPinned === true && entry.pinnedAppId)
             return "pinned";
+        // Running/tray apps that live in the app capsule are not tray-order
+        // draggable; only pure tray-section entries join tray reordering.
+        if (Matching.sectionForEntry(entry) === "app")
+            return entry.kind === "pinned" ? "pinned" : "";
         if (entry.kind === "tray" || entry.kind === "input")
             return "tray";
         if (entry.kind === "pinned")
@@ -1584,9 +1939,8 @@ PluginComponent {
 
             Rectangle {
                 id: overflowRect
-                readonly property int rowHeight: 38
-                readonly property int maxRows: 9
-                readonly property int rows: Math.min(overflowWindow.entries.length, maxRows)
+
+                readonly property var dims: root.overflowMenuDimensions(overflowWindow.entries.length)
                 x: {
                     if (overflowWindow.isVertical) {
                         if (overflowWindow.edge === "left")
@@ -1607,78 +1961,126 @@ PluginComponent {
                     }
                     return overflowWindow.anchorPos.y;
                 }
-                width: 240
-                height: Math.max(rowHeight, rows * rowHeight + 8)
+                width: dims.width
+                height: dims.height
                 color: Theme.withAlpha(Theme.surfaceContainer, Theme.popupTransparency)
                 radius: Theme.cornerRadius
                 border.width: BlurService.enabled ? BlurService.borderWidth : 1
                 border.color: BlurService.enabled ? BlurService.borderColor : Qt.rgba(Theme.outline.r, Theme.outline.g, Theme.outline.b, 0.12)
 
                 Flickable {
+                    id: overflowFlick
                     anchors.fill: parent
-                    anchors.margins: 4
-                    contentHeight: overflowColumn.height
+                    anchors.margins: overflowRect.dims.padding
+                    contentWidth: width
+                    contentHeight: overflowGrid.height
                     clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+                    interactive: contentHeight > height
 
-                    Column {
-                        id: overflowColumn
-                        width: parent.width
-                        spacing: 2
+                    Grid {
+                        id: overflowGrid
+                        width: overflowFlick.width
+                        columns: overflowRect.dims.columns
+                        columnSpacing: overflowRect.dims.spacing
+                        rowSpacing: overflowRect.dims.spacing
+                        height: overflowRect.dims.rows * overflowRect.dims.tileHeight
+                            + Math.max(0, overflowRect.dims.rows - 1) * overflowRect.dims.spacing
 
                         Repeater {
                             model: overflowWindow.entries
 
                             delegate: Rectangle {
-                                id: overflowRow
+                                id: overflowTile
                                 required property var modelData
-                                width: overflowColumn.width
-                                height: overflowRect.rowHeight
-                                radius: Math.max(2, Theme.cornerRadius - 2)
-                                color: overflowRowMouse.containsMouse ? BlurService.hoverColor(Theme.widgetBaseHoverColor) : "transparent"
+                                readonly property bool trayMonochrome: root.monochromeTray
+                                    && Matching.sectionForEntry(modelData) === "tray"
+                                readonly property bool attention: modelData?.needsAttention === true
+                                width: overflowRect.dims.tileWidth
+                                height: overflowRect.dims.tileHeight
+                                radius: Math.max(4, Theme.cornerRadius - 2)
+                                color: overflowTileMouse.containsMouse
+                                    ? BlurService.hoverColor(Theme.widgetBaseHoverColor)
+                                    : "transparent"
+                                border.width: overflowTileMouse.containsMouse || attention ? 1 : 0
+                                border.color: attention
+                                    ? Theme.withAlpha(Theme.error, 0.45)
+                                    : Theme.withAlpha(Theme.primary, 0.22)
 
-                                Row {
+                                Column {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
-                                    anchors.leftMargin: Theme.spacingS
-                                    anchors.rightMargin: Theme.spacingS
                                     anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Theme.spacingS
+                                    anchors.leftMargin: 4
+                                    anchors.rightMargin: 4
+                                    spacing: 5
 
-                                    Image {
-                                        id: overflowIcon
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 22
-                                        height: 22
-                                        source: modelData.iconSource || ""
-                                        asynchronous: true
-                                        visible: status === Image.Ready
-                                    }
+                                    Item {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: 26
+                                        height: 26
 
-                                    DIcon {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        name: "apps"
-                                        size: 22
-                                        color: Theme.widgetTextColor
-                                        visible: !overflowIcon.visible
+                                        Image {
+                                            id: overflowIcon
+                                            anchors.fill: parent
+                                            source: overflowTile.modelData.iconSource || ""
+                                            sourceSize: Qt.size(26, 26)
+                                            asynchronous: true
+                                            fillMode: Image.PreserveAspectFit
+                                            visible: status === Image.Ready
+                                            layer.enabled: overflowTile.trayMonochrome
+                                            layer.effect: MultiEffect {
+                                                saturation: overflowTile.trayMonochrome ? -1 : 0
+                                                colorization: overflowTile.trayMonochrome ? 1 : 0
+                                                colorizationColor: Theme.widgetTextColor
+                                            }
+                                        }
+
+                                        DIcon {
+                                            anchors.centerIn: parent
+                                            name: "apps"
+                                            size: 24
+                                            color: Theme.widgetTextColor
+                                            visible: !overflowIcon.visible
+                                        }
+
+                                        Rectangle {
+                                            visible: overflowTile.attention
+                                            width: 7
+                                            height: 7
+                                            radius: 3.5
+                                            color: Theme.error
+                                            border.width: 1
+                                            border.color: Theme.surface
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.rightMargin: -2
+                                            anchors.topMargin: -2
+                                        }
                                     }
 
                                     StyledText {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 70
-                                        text: modelData.tooltipText || modelData.appId || ""
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: overflowTile.modelData.displayName
+                                            || overflowTile.modelData.tooltipText
+                                            || overflowTile.modelData.appId
+                                            || I18n.tr("未命名")
                                         elide: Text.ElideRight
+                                        wrapMode: Text.NoWrap
                                         font.pixelSize: Theme.fontSizeSmall
                                         color: Theme.widgetTextColor
                                     }
                                 }
 
                                 MouseArea {
-                                    id: overflowRowMouse
+                                    id: overflowTileMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        const entry = modelData;
+                                        const entry = overflowTile.modelData;
                                         if (overflowWindow.restoreHiddenItems) {
                                             const itemKey = root.getTrayItemKey(entry?.trayItem);
                                             overflowWindow.close();
@@ -2347,48 +2749,47 @@ PluginComponent {
         }
     }
 
+    // Grid popup geometry, shared by the menu window and its openers.
+    readonly property int overflowMenuColumns: 2
+    readonly property real overflowMenuWidth: 292
+    readonly property real overflowMenuTileHeight: 64
+    readonly property int overflowMenuMaxRows: 6
+    readonly property real overflowMenuPadding: 6
+    readonly property real overflowMenuSpacing: 4
+
+    function overflowMenuDimensions(count) {
+        const total = Math.max(1, Number(count) || 0);
+        const rows = Math.max(1, Math.min(root.overflowMenuMaxRows, Math.ceil(total / root.overflowMenuColumns)));
+        const innerWidth = root.overflowMenuWidth - root.overflowMenuPadding * 2;
+        const tileWidth = (innerWidth - root.overflowMenuSpacing * (root.overflowMenuColumns - 1)) / root.overflowMenuColumns;
+        return {
+            "columns": root.overflowMenuColumns,
+            "rows": rows,
+            "width": root.overflowMenuWidth,
+            "tileWidth": tileWidth,
+            "tileHeight": root.overflowMenuTileHeight,
+            "spacing": root.overflowMenuSpacing,
+            "padding": root.overflowMenuPadding,
+            "height": root.overflowMenuPadding * 2
+                + rows * root.overflowMenuTileHeight
+                + Math.max(0, rows - 1) * root.overflowMenuSpacing
+        };
+    }
+
     function openOverflowMenu(entry, areaItem, mouse, anchorItem) {
         if (!entry || entry.kind !== "overflow")
             return;
-        const hiddenItems = entry.hiddenItems || [];
-        if (!hiddenItems.length)
-            return;
-
-        if (tooltipLoader.item)
-            tooltipLoader.item.hide();
-        tooltipLoader.active = false;
-
-        overflowMenuLoader.active = true;
-        if (!overflowMenuLoader.item)
-            return;
-
-        const rowCount = Math.min(hiddenItems.length, 9);
-        const menuHeight = Math.max(38, rowCount * 38 + 8);
-
-        if (root.isVertical) {
-            const globalPos = areaItem.mapToGlobal(areaItem.width / 2, areaItem.height / 2);
-            const screenY = root.parentScreen ? root.parentScreen.y : 0;
-            const relativeY = globalPos.y - screenY;
-            const isLeft = root.axis?.edge === "left";
-            const xPos = isLeft ? (root.barThickness + root.barSpacing + Theme.spacingXS) : ((root.parentScreen?.width ?? Screen.width) - root.barThickness - root.barSpacing - Theme.spacingXS - 240);
-            overflowMenuLoader.item.showFor(hiddenItems, xPos, relativeY, true, root.axis?.edge, false);
-            return;
-        }
-
-        const globalPos = areaItem.mapToGlobal(areaItem.width / 2, areaItem.height / 2);
-        const screenX = root.parentScreen ? root.parentScreen.x : 0;
-        const relativeX = globalPos.x - screenX;
-        const screenHeight = root.parentScreen ? root.parentScreen.height : Screen.height;
-        const isBottom = root.axis?.edge === "bottom";
-        const yPos = isBottom ? (screenHeight - root.barThickness - root.barSpacing - menuHeight - Theme.spacingXS) : (root.barThickness + root.barSpacing + Theme.spacingXS);
-        overflowMenuLoader.item.showFor(hiddenItems, relativeX, yPos, false, root.axis?.edge, false);
+        root.openItemsMenu(entry.hiddenItems || [], areaItem, false);
     }
 
     function openHiddenItemsMenu(entry, areaItem, mouse, anchorItem) {
         if (!entry || entry.kind !== "hidden")
             return;
-        const hiddenItems = entry.hiddenItems || [];
-        if (!hiddenItems.length)
+        root.openItemsMenu(entry.hiddenItems || [], areaItem, true);
+    }
+
+    function openItemsMenu(items, areaItem, restoreHiddenItems) {
+        if (!areaItem || !items.length)
             return;
 
         if (tooltipLoader.item)
@@ -2399,16 +2800,17 @@ PluginComponent {
         if (!overflowMenuLoader.item)
             return;
 
-        const rowCount = Math.min(hiddenItems.length, 9);
-        const menuHeight = Math.max(38, rowCount * 38 + 8);
+        const dims = root.overflowMenuDimensions(items.length);
 
         if (root.isVertical) {
             const globalPos = areaItem.mapToGlobal(areaItem.width / 2, areaItem.height / 2);
             const screenY = root.parentScreen ? root.parentScreen.y : 0;
             const relativeY = globalPos.y - screenY;
             const isLeft = root.axis?.edge === "left";
-            const xPos = isLeft ? (root.barThickness + root.barSpacing + Theme.spacingXS) : ((root.parentScreen?.width ?? Screen.width) - root.barThickness - root.barSpacing - Theme.spacingXS - 240);
-            overflowMenuLoader.item.showFor(hiddenItems, xPos, relativeY, true, root.axis?.edge, true);
+            const xPos = isLeft
+                ? (root.barThickness + root.barSpacing + Theme.spacingXS)
+                : ((root.parentScreen?.width ?? Screen.width) - root.barThickness - root.barSpacing - Theme.spacingXS - dims.width);
+            overflowMenuLoader.item.showFor(items, xPos, relativeY, true, root.axis?.edge, restoreHiddenItems);
             return;
         }
 
@@ -2417,8 +2819,10 @@ PluginComponent {
         const relativeX = globalPos.x - screenX;
         const screenHeight = root.parentScreen ? root.parentScreen.height : Screen.height;
         const isBottom = root.axis?.edge === "bottom";
-        const yPos = isBottom ? (screenHeight - root.barThickness - root.barSpacing - menuHeight - Theme.spacingXS) : (root.barThickness + root.barSpacing + Theme.spacingXS);
-        overflowMenuLoader.item.showFor(hiddenItems, relativeX, yPos, false, root.axis?.edge, true);
+        const yPos = isBottom
+            ? (screenHeight - root.barThickness - root.barSpacing - dims.height - Theme.spacingXS)
+            : (root.barThickness + root.barSpacing + Theme.spacingXS);
+        overflowMenuLoader.item.showFor(items, relativeX, yPos, false, root.axis?.edge, restoreHiddenItems);
     }
 
     function openContextMenu(entry, areaItem, mouse, anchorItem) {
@@ -2867,37 +3271,52 @@ PluginComponent {
         const items = root.unifiedItems || [];
         const hiddenItems = root.hiddenTrayEntries || [];
         const maxItems = root.effectiveMaxItems;
-        let displayed;
+        const selection = Matching.selectOverflow(items, maxItems);
+        const visibleApp = [];
+        const visibleTray = [];
 
-        if (maxItems <= 0 || items.length <= maxItems) {
-            displayed = [...items];
-        } else {
-            const visibleCount = Math.max(0, maxItems - 1);
-            displayed = items.slice(0, visibleCount);
-            const overflowItems = items.slice(visibleCount);
-            displayed.push({
+        for (let i = 0; i < selection.visible.length; i++) {
+            const entry = selection.visible[i];
+            if (Matching.sectionForEntry(entry) === "app")
+                visibleApp.push(entry);
+            else
+                visibleTray.push(entry);
+        }
+
+        let overflowEntry = null;
+        if (selection.hidden.length > 0) {
+            // Overflow belongs to whichever capsule is present; apps win ties
+            // so the launcher-only / mixed case keeps the tray capsule clean.
+            const hasAppSection = root.showLauncherButton
+                || items.some(item => Matching.sectionForEntry(item) === "app");
+            overflowEntry = {
                 "key": "overflow:menu",
                 "kind": "overflow",
-                "hiddenItems": overflowItems,
+                "section": hasAppSection ? "app" : "tray",
+                "displayName": "",
+                "hiddenItems": selection.hidden,
                 "trayItem": null,
                 "windows": [],
                 "niriWindows": [],
                 "appId": "",
                 "iconSource": "",
                 "fallbackText": "",
-                "tooltipText": I18n.tr("%1 more apps").arg(overflowItems.length),
-                "windowCount": overflowItems.length,
+                "tooltipText": I18n.tr("%1 more apps").arg(selection.hidden.length),
+                "windowCount": selection.hidden.length,
                 "isFocused": false,
                 "needsAttention": false,
                 "isPassive": false,
                 "isPinned": false
-            });
+            };
         }
 
+        let hiddenEntry = null;
         if (hiddenItems.length > 0) {
-            displayed.push({
+            hiddenEntry = {
                 "key": "hidden:tray-menu",
                 "kind": "hidden",
+                "section": "tray",
+                "displayName": "",
                 "hiddenItems": hiddenItems,
                 "trayItem": null,
                 "windows": [],
@@ -2911,8 +3330,23 @@ PluginComponent {
                 "needsAttention": false,
                 "isPassive": false,
                 "isPinned": false
-            });
+            };
         }
+
+        // Flat order matches the on-screen order: app capsule entries,
+        // optional app overflow, tray capsule entries, optional tray overflow,
+        // then the hidden-tray restore button.
+        const displayed = [];
+        for (let i = 0; i < visibleApp.length; i++)
+            displayed.push(visibleApp[i]);
+        if (overflowEntry && overflowEntry.section === "app")
+            displayed.push(overflowEntry);
+        for (let i = 0; i < visibleTray.length; i++)
+            displayed.push(visibleTray[i]);
+        if (overflowEntry && overflowEntry.section === "tray")
+            displayed.push(overflowEntry);
+        if (hiddenEntry)
+            displayed.push(hiddenEntry);
         return displayed;
     }
 
@@ -2994,6 +3428,8 @@ PluginComponent {
                 "key": "tray:" + displayKey,
                 "trayKey": displayKey,
                 "kind": inputMethod ? "input" : "tray",
+                "section": (!inputMethod && windowCount > 0) ? "app" : "tray",
+                "displayName": title,
                 "trayItem": trayItem,
                 "windows": windows,
                 "niriWindows": niriWindows,
@@ -3024,6 +3460,8 @@ PluginComponent {
             baseItems.push({
                 "key": "window:" + group.key,
                 "kind": "window",
+                "section": "app",
+                "displayName": name,
                 "trayItem": null,
                 "windows": group.windows,
                 "niriWindows": [],
@@ -3071,6 +3509,8 @@ PluginComponent {
                 const matched = baseItems[matchedIndex];
                 pinnedItems.push(Object.assign({}, matched, {
                     "key": "pinned:" + pinnedId,
+                    "section": "app",
+                    "displayName": pinnedName,
                     "isPinned": true,
                     "pinnedAppId": pinnedId,
                     "iconSource": matched.iconSource || appIconSourceFor(pinnedId),
@@ -3080,6 +3520,8 @@ PluginComponent {
                 pinnedItems.push({
                     "key": "pinned:" + pinnedId,
                     "kind": "pinned",
+                    "section": "app",
+                    "displayName": pinnedName,
                     "trayItem": null,
                     "windows": [],
                     "niriWindows": [],

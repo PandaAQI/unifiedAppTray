@@ -23,8 +23,16 @@ windows and StatusNotifier tray into one compact launcher/focus strip.
 | 右键 | 应用菜单（窗口列表 + 固定 + 新建窗口 + 关闭） |
 | 滚轮 | 在同应用的多个窗口间切换（支持触控板累积阈值） |
 | 按住拖动 | 调整托盘图标 / 固定应用顺序，与内置托盘顺序互通 |
-| 角标 | 托盘报告 `NeedsAttention` 时图标角落闪烁红点 |
-| 淡化 | 无窗口的 `Passive` 托盘项降低不透明度 |
+| 角标 | 托盘报告 `NeedsAttention` 时图标角落闪烁红点，其余托盘图标统一单色化 |
+| 淡化 | 无窗口的 `Passive` 托盘项与未运行固定应用降低不透明度 |
+
+外观与收纳：
+
+- **双分区胶囊**：应用区（固定应用 + 运行窗口）和系统托盘区各自一层圆角胶囊，中间留缝；跟主题色的半透明渐变 + 细描边，启用毛玻璃时向合成器注册模糊区域，模糊不可用时自动退回更实的半透明底，不靠壁纸脸色吃饭。
+- **轻悬停**：悬停默认按 120% 放大，只在胶囊内剩余边距里上浮，配柔和主题高亮；旧配置里超过 120% 的数值也按 120% 生效。
+- **层级分明的状态**：聚焦/运行中的应用带主题色底和细描边，运行点仍贴 bar 边；未运行的固定应用和闲置托盘项直接淡化；只有 `NeedsAttention` 保留红色。
+- **托盘单色化**：托盘图标默认按主题文字色统一成单色，彩色应用图标保持原样；可通过 `monochromeTray` 关闭。
+- **优先级收纳**：放不下时先收无窗口的固定应用和被动托盘项，尽量保住活跃应用、多窗口应用和需关注项；溢出按钮显示 `+N`，点开是带图标和名称的双列网格菜单，不再只是一串符号。
 
 其他能力：
 
@@ -80,14 +88,16 @@ dms restart
 | `showAttentionDots` | true | NeedsAttention 闪烁角标 |
 | `dimPassiveItems` | true | 淡化闲置托盘项 |
 | `showIndicators` | true | 运行指示点 |
-| `enlargeOnHover` / `enlargePercentage` | true / 125 | 悬停放大 |
+| `enlargeOnHover` / `enlargePercentage` | true / 120 | 悬停放大（上限 120%） |
+| `glassBackdrop` | true | 双分区半透明毛玻璃胶囊；不可用时退回半透明底 |
+| `monochromeTray` | true | 托盘图标单色化，仅关注红点保留颜色 |
 | `iconSizePercent` | 100 | 图标大小（50–200%） |
 | `itemSpacing` | 4 | 图标间距（px） |
-| `autoOverflow` | true | 按分区可用宽度自动收纳 |
+| `autoOverflow` | true | 按 DMS 分给插件的实际宽度自动压缩收纳 |
 | `filterByWorkspace` | false | 只显示当前工作区的窗口 |
 | `attentionClickDismiss` | true | 点击托盘图标即清除红点 |
 | `attentionNotifications` | false | 红点首次出现时发桌面通知（岛角标 + 横幅） |
-| `maxVisibleItems` | 0 | 固定数量上限（0 = 不限，与自动收纳取小） |
+| `maxVisibleItems` | 0 | 固定数量上限（0 = 不限，与自动收纳取小；超限时按优先级收起） |
 | `showOverflowBadge` | true | 溢出按钮 +N 角标 |
 | `showLauncherButton` | false | 在最前显示启动器按钮 |
 

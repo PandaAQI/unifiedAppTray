@@ -131,6 +131,177 @@ function looseMatchIds(ids, targets) {
 }
 
 // ---------------------------------------------------------------------------
+// Section grouping (apps vs tray)
+// ---------------------------------------------------------------------------
+
+// One visual section per entry: pinned/running apps on the left (or top),
+// pure tray/input-method items on the right. Entries may carry an explicit
+// section (overflow/hidden helpers); otherwise derive it from live state.
+function sectionForEntry(entry) {
+    if (!entry)
+        return "tray";
+    if (entry.section === "app" || entry.section === "tray")
+        return entry.section;
+    const kind = entry.kind || "";
+    if (entry.isPinned === true || kind === "pinned" || kind === "window" || kind === "overflow")
+        return "app";
+    if (kind === "hidden" || kind === "hiddenTrayItem")
+        return "tray";
+    if ((kind === "tray" || kind === "input") && entry.isPinned !== true) {
+        if (kind !== "input" && Number(entry.windowCount || 0) > 0)
+            return "app";
+        return "tray";
+    }
+    return "tray";
+}
+
+// ---------------------------------------------------------------------------
+// Importance-priority overflow
+// ---------------------------------------------------------------------------
+
+// Higher scores survive first. Always keep attention, focused, multi-window
+// and running entries when possible; no-window pinned apps and passive tray
+// items are the first to fold into the overflow menu.
+function entryPriority(entry) {
+    if (!entry)
+        return 0;
+    const kind = entry.kind || "";
+    if (kind === "overflow" || kind === "hidden" || kind === "hiddenTrayItem")
+        return -1;
+    const count = Math.max(0, Number(entry.windowCount || 0));
+    let score = 0;
+    if (entry.needsAttention === true)
+        score = Math.max(score, 1000);
+    if (count >= 2)
+        score = Math.max(score, 800 + Math.min(count, 99) * 2);
+    if (entry.isFocused === true)
+        score = Math.max(score, 760);
+    if (count === 1)
+        score = Math.max(score, 700);
+    if (entry.isPinned === true && count === 0) {
+        score = Math.max(score, 200);
+    } else if (kind === "tray" || kind === "input") {
+        score = Math.max(score, entry.isPassive === true ? 50 : 300);
+    }
+    return score;
+}
+
+// Keep the most important entries up to `maxVisible`, reserving the last
+// slot for the overflow button when something is hidden. `visible` and
+// `hidden` both preserve the original relative order; equal-priority ties
+// drop the later item first, matching the old tail-truncation behavior.
+function selectOverflow(items, maxVisible) {
+    const list = Array.isArray(items) ? items : [];
+    const numeric = Number(maxVisible);
+    const limit = Number.isFinite(numeric) ? Math.floor(numeric) : 0;
+    if (limit <= 0 || list.length <= limit)
+        return { "visible": list.slice(), "hidden": [] };
+    const keep = Math.max(0, limit - 1);
+    const ranked = list.map((entry, index) => ({
+        "entry": entry,
+        "index": index,
+        "priority": entryPriority(entry)
+    }));
+    const hideOrder = ranked.slice().sort((a, b) => (a.priority - b.priority) || (b.index - a.index));
+    const hiddenIndices = new Set();
+    const hideCount = list.length - keep;
+    for (let i = 0; i < hideCount; i++)
+        hiddenIndices.add(hideOrder[i].index);
+    const visible = [];
+    const hidden = [];
+    for (let i = 0; i < list.length; i++) {
+        if (hiddenIndices.has(i))
+            hidden.push(ranked[i].entry);
+        else
+            visible.push(ranked[i].entry);
+    }
+    return { "visible": visible, "hidden": hidden };
+}
+
+// ---------------------------------------------------------------------------
+// Capsule layout width helpers
+// ---------------------------------------------------------------------------
+
+// Main-axis width of one capsule holding `count` equal slots.
+function slotWidth(count, options) {
+    const slots = Math.max(0, Math.floor(Number(count) || 0));
+    if (slots <= 0)
+        return 0;
+    const opts = options || {};
+    const icon = Math.max(0, Number(opts.iconSize) || 0);
+    const spacing = Math.max(0, Number(opts.spacing) || 0);
+    const padding = Math.max(0, Number(opts.capsulePadding) || 0);
+    return padding * 2 + slots * icon + Math.max(0, slots - 1) * spacing;
+}
+
+// Combined main-axis width of the app and tray capsules (plus section gap).
+function layoutWidth(appSlots, traySlots, options) {
+    const opts = options || {};
+    const app = Math.max(0, Math.floor(Number(appSlots) || 0));
+    const tray = Math.max(0, Math.floor(Number(traySlots) || 0));
+    const gap = Math.max(0, Number(opts.sectionGap) || 0);
+    let width = slotWidth(app, opts) + slotWidth(tray, opts);
+    if (app > 0 && tray > 0)
+        width += gap;
+    return width;
+}
+
+// Decide how a displayed item list maps onto the two capsules for a given
+// maxVisible cap. `extraAppSlots` is the launcher button, `extraTraySlots`
+// is the hidden-tray restore button; both are visual slots outside the cap.
+function layoutPlan(items, maxVisible, options) {
+    const list = Array.isArray(items) ? items : [];
+    const opts = options || {};
+    const extraApp = Math.max(0, Math.floor(Number(opts.extraAppSlots) || 0));
+    const extraTray = Math.max(0, Math.floor(Number(opts.extraTraySlots) || 0));
+    const selection = selectOverflow(list, maxVisible);
+    let hasApp = false;
+    let hasTray = false;
+    for (let i = 0; i < list.length; i++) {
+        if (sectionForEntry(list[i]) === "app")
+            hasApp = true;
+        else
+            hasTray = true;
+    }
+    const hasOverflow = selection.hidden.length > 0;
+    // Overflow joins the app capsule whenever an app capsule exists (even a
+    // launcher-only one); otherwise it stays with the tray capsule.
+    const overflowInApp = hasOverflow && (hasApp || extraApp > 0 || !hasTray);
+    let visibleApp = 0;
+    let visibleTray = 0;
+    for (let i = 0; i < selection.visible.length; i++) {
+        if (sectionForEntry(selection.visible[i]) === "app")
+            visibleApp++;
+        else
+            visibleTray++;
+    }
+    return {
+        "visible": selection.visible,
+        "hidden": selection.hidden,
+        "overflow": hasOverflow,
+        "overflowInApp": overflowInApp,
+        "appSlots": visibleApp + extraApp + (overflowInApp ? 1 : 0),
+        "traySlots": visibleTray + extraTray + (hasOverflow && !overflowInApp ? 1 : 0)
+    };
+}
+
+// Largest maxVisible cap whose resulting two-capsule plan fits the available
+// content width. Returns 0 if even one overflow slot is too wide.
+function fitMaxVisibleItems(availableWidth, items, options) {
+    const list = Array.isArray(items) ? items : [];
+    if (list.length === 0)
+        return 0;
+    const budget = Math.max(0, Number(availableWidth) || 0);
+    const opts = options || {};
+    for (let cap = list.length; cap >= 1; cap--) {
+        const plan = layoutPlan(list, cap, opts);
+        if (layoutWidth(plan.appSlots, plan.traySlots, opts) <= budget + 0.01)
+            return cap;
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 // Node.js export shim (unit tests only; inert inside the QML engine)
 // ---------------------------------------------------------------------------
 
@@ -141,6 +312,13 @@ if (typeof module !== "undefined" && typeof module.exports !== "undefined") {
         "uniq": uniq,
         "trayNames": trayNames,
         "scoreAgainstAppId": scoreAgainstAppId,
-        "looseMatchIds": looseMatchIds
+        "looseMatchIds": looseMatchIds,
+        "sectionForEntry": sectionForEntry,
+        "entryPriority": entryPriority,
+        "selectOverflow": selectOverflow,
+        "slotWidth": slotWidth,
+        "layoutWidth": layoutWidth,
+        "layoutPlan": layoutPlan,
+        "fitMaxVisibleItems": fitMaxVisibleItems
     };
 }
