@@ -141,7 +141,7 @@ PluginSettings {
     SelectionSetting {
         settingKey: "capsuleStyle"
         label: I18n.tr("胶囊材质")
-        description: I18n.tr("磨砂毛玻璃是原来的均匀磨砂加细描边；液态玻璃更清透，带流动高光、镜面边缘和柔和折射感。旧配置默认保留磨砂。")
+        description: I18n.tr("磨砂毛玻璃是原来的均匀磨砂加细描边；液态玻璃更清透，带流动高光与镜面边缘，折射色取自当前壁纸的动态调色板。旧配置默认保留磨砂。")
         options: [
             { value: "frosted", label: I18n.tr("磨砂毛玻璃") },
             { value: "liquid", label: I18n.tr("液态玻璃") }

@@ -3,6 +3,18 @@
 本项目格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.6.0] — 2026-12-24
+
+液态玻璃折射色改为跟随当前壁纸的动态调色板；磨砂材质与旧配置不变。
+
+### 新增
+
+- 液态玻璃从当前壁纸生成的动态调色板取折射色：胶囊底色混入
+  `Theme.secondary` / `Theme.tertiary`，镜面边缘、焦散、流动光泽与扫光在
+  `Theme.primary` / `Theme.secondary` / `Theme.tertiary` 之间随相位过渡
+  （着色器新增两个颜色 uniform 并重新编译 `.frag.qsb`）。换壁纸并重算
+  主题后自动跟着变色；`frosted` 材质不受影响。
+
 ## [2.5.0] — 2026-12-24
 
 悬停放大、图标尺寸与胶囊材质增强；保留原有磨砂材质，旧配置继续可用。

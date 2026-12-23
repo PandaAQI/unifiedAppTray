@@ -65,9 +65,11 @@ PluginComponent {
         }
         border.width: 1
         border.color: surface.liquidStyle
-            ? (Theme.isLightMode
-                ? Qt.rgba(1, 1, 1, 0.78)
-                : Qt.rgba(0.88, 1.0, 0.94, 0.42))
+            ? surface.mixColor(
+                surface.liquidRimColor,
+                Theme.secondary,
+                Theme.isLightMode ? 0.10 : 0.22,
+                Theme.isLightMode ? 0.78 : 0.42)
             : (surface.blurActive && BlurService.borderColor.a > 0.01
                 ? BlurService.borderColor
                 : Theme.withAlpha(Theme.outline, Theme.isLightMode ? 0.26 : 0.34))
@@ -79,7 +81,11 @@ PluginComponent {
                 const alpha = surface.blurActive
                     ? (light ? 0.46 : 0.44)
                     : (light ? 0.80 : 0.76);
-                return surface.tint(base, Theme.primary, light ? 0.22 : 0.30, alpha);
+                return surface.mixColor(
+                    surface.tint(base, Theme.primary, light ? 0.18 : 0.24, alpha),
+                    Theme.secondary,
+                    light ? 0.12 : 0.14,
+                    alpha);
             }
             const base = light ? Theme.surfaceContainerLow : Theme.surfaceContainerHigh;
             const alpha = surface.blurActive
@@ -94,7 +100,11 @@ PluginComponent {
                 const alpha = surface.blurActive
                     ? (light ? 0.40 : 0.38)
                     : (light ? 0.76 : 0.72);
-                return surface.tint(base, Theme.primary, light ? 0.10 : 0.14, alpha);
+                return surface.mixColor(
+                    surface.tint(base, Theme.primary, light ? 0.08 : 0.12, alpha),
+                    Theme.tertiary || Theme.secondary,
+                    light ? 0.16 : 0.18,
+                    alpha);
             }
             const base = Theme.surfaceContainer;
             const alpha = surface.blurActive
@@ -105,16 +115,12 @@ PluginComponent {
         readonly property color liquidRimColor: Theme.isLightMode
             ? Qt.rgba(1, 1, 1, 1)
             : Qt.rgba(0.96, 1, 0.98, 1)
-        readonly property color liquidAccentColor: {
-            const primary = Theme.primary;
-            const mix = Theme.isLightMode ? 0.58 : 0.34;
-            return Qt.rgba(
-                primary.r * (1 - mix) + mix,
-                primary.g * (1 - mix) + mix,
-                primary.b * (1 - mix) + mix,
-                1
-            );
-        }
+        readonly property color liquidAccentColor: surface.liftColor(
+            Theme.primary, Theme.isLightMode ? 0.58 : 0.34)
+        readonly property color liquidSecondaryColor: surface.liftColor(
+            Theme.secondary, Theme.isLightMode ? 0.50 : 0.22)
+        readonly property color liquidTertiaryColor: surface.liftColor(
+            Theme.tertiary || Theme.secondary, Theme.isLightMode ? 0.46 : 0.20)
         readonly property color liquidShadeColor: Theme.isLightMode
             ? Qt.rgba(0.10, 0.24, 0.18, 1)
             : Qt.rgba(0.02, 0.05, 0.04, 1)
@@ -126,6 +132,26 @@ PluginComponent {
                 base.g + (accent.g - base.g) * t,
                 base.b + (accent.b - base.b) * t,
                 Math.max(0, Math.min(1, alpha))
+            );
+        }
+
+        function mixColor(first, second, amount, alpha) {
+            const t = Math.max(0, Math.min(1, amount));
+            return Qt.rgba(
+                first.r + (second.r - first.r) * t,
+                first.g + (second.g - first.g) * t,
+                first.b + (second.b - first.b) * t,
+                alpha === undefined ? first.a : Math.max(0, Math.min(1, alpha))
+            );
+        }
+
+        function liftColor(base, amount) {
+            const t = Math.max(0, Math.min(1, amount));
+            return Qt.rgba(
+                base.r + (1 - base.r) * t,
+                base.g + (1 - base.g) * t,
+                base.b + (1 - base.b) * t,
+                1
             );
         }
 
@@ -201,6 +227,8 @@ PluginComponent {
             property color rimColor: surface.liquidRimColor
             property color shadeColor: surface.liquidShadeColor
             property color accentColor: surface.liquidAccentColor
+            property color secondaryColor: surface.liquidSecondaryColor
+            property color tertiaryColor: surface.liquidTertiaryColor
         }
 
         // Same rim/sheen pass on top of the icon row at low opacity, so the
@@ -220,6 +248,8 @@ PluginComponent {
             property color rimColor: surface.liquidRimColor
             property color shadeColor: surface.liquidShadeColor
             property color accentColor: surface.liquidAccentColor
+            property color secondaryColor: surface.liquidSecondaryColor
+            property color tertiaryColor: surface.liquidTertiaryColor
         }
 
         NumberAnimation on liquidPhase {

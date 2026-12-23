@@ -28,7 +28,7 @@ windows and StatusNotifier tray into one compact launcher/focus strip.
 
 外观与收纳：
 
-- **双分区胶囊 + 双材质**：应用区（固定应用 + 运行窗口）和系统托盘区各自一层圆角胶囊，中间留缝；用 `capsuleStyle` 在「磨砂毛玻璃」（默认，保留 2.4.0 的均匀磨砂 + 细描边）和「液态玻璃」（更清透，叠加流动高光、移动光泽、镜面边缘与柔和折射感）之间切换。两种材质都通过 `BlurService` 向合成器注册背景模糊，模糊不可用时自动退回更实的半透明底；液态玻璃是在模糊背景上加着色层，不采样背景像素做真实光学折射。
+- **双分区胶囊 + 双材质**：应用区（固定应用 + 运行窗口）和系统托盘区各自一层圆角胶囊，中间留缝；用 `capsuleStyle` 在「磨砂毛玻璃」（默认，保留 2.4.0 的均匀磨砂 + 细描边）和「液态玻璃」（更清透，叠加流动高光、移动光泽、镜面边缘与柔和折射感）之间切换。两种材质都通过 `BlurService` 向合成器注册背景模糊，模糊不可用时自动退回更实的半透明底；液态玻璃是在模糊背景上加着色层，不采样背景像素做真实光学折射。液态玻璃的折射色取自当前壁纸生成的动态主题调色板（`Theme.primary` / `Theme.secondary` / `Theme.tertiary`）：胶囊底色混入次要色与第三色，镜面边缘、焦散、流动光泽和扫光在三种颜色间随相位过渡；换壁纸并重算主题后自动跟着变色，`frosted` 材质不受影响。
 - **悬停放大**：默认按 140% 放大（105–160% 可调），悬停图标会抬到相邻图标上方，不再受旧的 120% 上限约束；旧配置里保存的比例现在直接生效。
 - **层级分明的状态**：聚焦/运行中的应用带主题色底和细描边，运行点仍贴 bar 边；未运行的固定应用和闲置托盘项直接淡化；只有 `NeedsAttention` 保留红色。
 - **托盘单色化**：托盘图标默认按主题文字色统一成单色，彩色应用图标保持原样；可通过 `monochromeTray` 关闭。
@@ -147,7 +147,7 @@ qs -p /run/user/$(id -u)/dms-shell/*/log | tail -n 50
 UnifiedAppTrayWidget.qml     交互主体（列表、菜单、拖拽、点击/滚轮语义）
 UnifiedAppTraySettings.qml    设置页
 js/Matching.js                统一匹配核心（QML 与 Node 共用）
-shaders/liquidGlass.frag      液态玻璃高光/镜面/流动光泽着色器源码
+shaders/liquidGlass.frag      液态玻璃高光/镜面/流动光泽/壁纸调色板折射着色器源码
 shaders/liquidGlass.frag.qsb  编译产物（ShaderEffect 加载）
 scripts/tray_pid_scan.py      托盘 PID/进程名扫描（QML Process 调用）
 tests/test_matching.js         Matching.js 单测

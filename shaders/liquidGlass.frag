@@ -3,7 +3,7 @@
 // Liquid-glass highlight and rim layer drawn over the capsule's translucent
 // fill. It never samples the compositor backdrop; the blurred wallpaper comes
 // from DMS's registered blur region, while this layer adds the fluid gloss,
-// moving sheen and beveled glass edge that make the capsule read as liquid.
+// moving sheen, beveled glass edge and wallpaper-palette refraction tint.
 
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -19,6 +19,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 rimColor;
     vec4 shadeColor;
     vec4 accentColor;
+    vec4 secondaryColor;
+    vec4 tertiaryColor;
 } ubuf;
 
 void blend(inout vec3 rgb, inout float alpha, vec3 color, float amount) {
@@ -74,7 +76,18 @@ void main() {
 
     vec3 rimTint = ubuf.rimColor.rgb;
     vec3 accentTint = ubuf.accentColor.rgb;
+    vec3 secondaryTint = ubuf.secondaryColor.rgb;
+    vec3 tertiaryTint = ubuf.tertiaryColor.rgb;
     vec3 shadeTint = ubuf.shadeColor.rgb;
+
+    // Wallpaper-palette refraction: the matugen primary/secondary/tertiary
+    // hues drift across the capsule with the liquid flow so highlights pick up
+    // the current wallpaper's colours instead of one fixed theme accent.
+    float driftA = 0.5 + 0.5 * sin(uv.x * 6.5 + uv.y * 4.0 + t * 0.75);
+    float driftB = 0.5 + 0.5 * cos(uv.x * 4.5 - uv.y * 8.0 - t * 0.55 + 0.7);
+    vec3 coolTint = mix(secondaryTint, tertiaryTint, driftA);
+    vec3 prismTint = mix(accentTint, coolTint, 0.35 + 0.35 * driftB);
+    vec3 edgeTint = mix(prismTint, rimTint, 0.30 + 0.25 * topness);
 
     vec3 rgb = vec3(0.0);
     float alpha = 0.0;
@@ -82,28 +95,33 @@ void main() {
         // Thin gloss layer above icons: keeps the liquid sheen continuous
         // across the capsule without washing out artwork contrast.
         blend(rgb, alpha, rimTint,
-            (rimHot * 0.20 * topness + rim * 0.10 * topness) * glint * rise);
+            (rimHot * 0.16 * topness + rim * 0.08 * topness) * glint * rise);
+        blend(rgb, alpha, prismTint,
+            rimHot * 0.10 * topness * (0.35 + 0.65 * driftB) * rise);
         blend(rgb, alpha, rimTint,
-            glossLine * 0.065 * (0.45 + 0.55 * topness) * rise);
-        blend(rgb, alpha, accentTint,
-            caustic * rim * 0.075 * rise);
-        blend(rgb, alpha, rimTint,
-            sweep * (glossLine * 0.055 + rim * 0.075) * rise);
+            glossLine * 0.055 * (0.45 + 0.55 * topness) * rise);
+        blend(rgb, alpha, prismTint,
+            caustic * rim * 0.095 * rise);
+        blend(rgb, alpha, edgeTint,
+            sweep * (glossLine * 0.060 + rim * 0.080) * rise);
         float overlayAlpha = clamp(alpha, 0.0, 0.34) * inside * ubuf.qt_Opacity;
         fragColor = vec4(rgb * inside * ubuf.qt_Opacity, overlayAlpha);
         return;
     }
 
     blend(rgb, alpha, rimTint,
-        (rimHot * (0.46 * topness + 0.18 * sideGlint) + rim * 0.22 * topness) * glint * rise);
+        (rimHot * (0.36 * topness + 0.14 * sideGlint) + rim * 0.16 * topness) * glint * rise);
+    blend(rgb, alpha, prismTint,
+        rimHot * 0.16 * topness * (0.35 + 0.65 * driftB) * rise);
     blend(rgb, alpha, rimTint,
-        glossLine * (0.10 + 0.08 * rim) * (0.45 + 0.55 * topness) * rise);
-    blend(rgb, alpha, accentTint,
-        (caustic * rim * 0.24 + glow * 0.06 * topness) * rise);
+        glossLine * (0.08 + 0.07 * rim) * (0.45 + 0.55 * topness) * rise);
+    blend(rgb, alpha, prismTint,
+        (caustic * rim * 0.30 + glow * 0.08 * topness) * rise);
     blend(rgb, alpha, rimTint,
-        sweep * (glossLine * 0.085 + rim * 0.20) * rise);
-    blend(rgb, alpha, accentTint, lowerGlowLine * rim * 0.11);
-    blend(rgb, alpha, shadeTint, rim * (0.26 + 0.42 * bottomness) * (1.0 - 0.35 * topness));
+        sweep * (glossLine * 0.065 + rim * 0.14) * rise);
+    blend(rgb, alpha, edgeTint, sweep * rim * 0.085 * rise);
+    blend(rgb, alpha, prismTint, lowerGlowLine * rim * 0.13);
+    blend(rgb, alpha, shadeTint, rim * (0.24 + 0.40 * bottomness) * (1.0 - 0.35 * topness));
 
     float opacity = clamp(alpha, 0.0, 0.72) * inside * ubuf.qt_Opacity;
     fragColor = vec4(rgb * inside * ubuf.qt_Opacity, opacity);
