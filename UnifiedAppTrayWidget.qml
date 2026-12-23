@@ -27,6 +27,10 @@ PluginComponent {
 
         property var hostRoot: null
 
+        readonly property string capsuleStyle: String(hostRoot?.capsuleStyle ?? "frosted")
+        readonly property bool liquidStyle: capsuleStyle === "liquid"
+        property real liquidPhase: 0
+
         readonly property bool blurAllowed: !!hostRoot
             && hostRoot.glassBackdrop !== false
             && BlurService.enabled
@@ -60,12 +64,23 @@ PluginComponent {
             }
         }
         border.width: 1
-        border.color: surface.blurActive && BlurService.borderColor.a > 0.01
-            ? BlurService.borderColor
-            : Theme.withAlpha(Theme.outline, Theme.isLightMode ? 0.26 : 0.34)
+        border.color: surface.liquidStyle
+            ? (Theme.isLightMode
+                ? Qt.rgba(1, 1, 1, 0.78)
+                : Qt.rgba(0.88, 1.0, 0.94, 0.42))
+            : (surface.blurActive && BlurService.borderColor.a > 0.01
+                ? BlurService.borderColor
+                : Theme.withAlpha(Theme.outline, Theme.isLightMode ? 0.26 : 0.34))
 
         readonly property color topTint: {
             const light = Theme.isLightMode;
+            if (surface.liquidStyle) {
+                const base = light ? Theme.surfaceContainerLow : Theme.surfaceContainerHigh;
+                const alpha = surface.blurActive
+                    ? (light ? 0.46 : 0.44)
+                    : (light ? 0.80 : 0.76);
+                return surface.tint(base, Theme.primary, light ? 0.22 : 0.30, alpha);
+            }
             const base = light ? Theme.surfaceContainerLow : Theme.surfaceContainerHigh;
             const alpha = surface.blurActive
                 ? (light ? 0.70 : 0.66)
@@ -74,12 +89,35 @@ PluginComponent {
         }
         readonly property color bottomTint: {
             const light = Theme.isLightMode;
+            if (surface.liquidStyle) {
+                const base = light ? Theme.surfaceContainer : Theme.surfaceContainerHigh;
+                const alpha = surface.blurActive
+                    ? (light ? 0.40 : 0.38)
+                    : (light ? 0.76 : 0.72);
+                return surface.tint(base, Theme.primary, light ? 0.10 : 0.14, alpha);
+            }
             const base = Theme.surfaceContainer;
             const alpha = surface.blurActive
                 ? (light ? 0.62 : 0.58)
                 : (light ? 0.86 : 0.82);
             return surface.tint(base, Theme.primary, 0.03, alpha);
         }
+        readonly property color liquidRimColor: Theme.isLightMode
+            ? Qt.rgba(1, 1, 1, 1)
+            : Qt.rgba(0.96, 1, 0.98, 1)
+        readonly property color liquidAccentColor: {
+            const primary = Theme.primary;
+            const mix = Theme.isLightMode ? 0.58 : 0.34;
+            return Qt.rgba(
+                primary.r * (1 - mix) + mix,
+                primary.g * (1 - mix) + mix,
+                primary.b * (1 - mix) + mix,
+                1
+            );
+        }
+        readonly property color liquidShadeColor: Theme.isLightMode
+            ? Qt.rgba(0.10, 0.24, 0.18, 1)
+            : Qt.rgba(0.02, 0.05, 0.04, 1)
 
         function tint(base, accent, amount, alpha) {
             const t = Math.max(0, Math.min(1, amount));
@@ -146,6 +184,53 @@ PluginComponent {
                 blurGeometryTimer.restart();
         }
 
+        // Liquid-glass rim, fluid gloss and travelling sheen. Sits under the
+        // icon content so the glass sparkle never washes out app artwork.
+        ShaderEffect {
+            id: liquidFx
+            anchors.fill: parent
+            z: -1
+            visible: surface.liquidStyle && width > 0 && height > 0
+            fragmentShader: Qt.resolvedUrl("./shaders/liquidGlass.frag.qsb")
+
+            property real widthPx: width
+            property real heightPx: height
+            property real phase: surface.liquidPhase
+            property real blurMix: surface.blurActive ? 1 : 0.55
+            property real glossOnly: 0
+            property color rimColor: surface.liquidRimColor
+            property color shadeColor: surface.liquidShadeColor
+            property color accentColor: surface.liquidAccentColor
+        }
+
+        // Same rim/sheen pass on top of the icon row at low opacity, so the
+        // glass reads as one continuous surface instead of a tinted backdrop.
+        ShaderEffect {
+            id: liquidGlassGloss
+            anchors.fill: parent
+            z: 5
+            visible: surface.liquidStyle && width > 0 && height > 0
+            fragmentShader: Qt.resolvedUrl("./shaders/liquidGlass.frag.qsb")
+
+            property real widthPx: width
+            property real heightPx: height
+            property real phase: surface.liquidPhase
+            property real blurMix: surface.blurActive ? 1 : 0.55
+            property real glossOnly: 1
+            property color rimColor: surface.liquidRimColor
+            property color shadeColor: surface.liquidShadeColor
+            property color accentColor: surface.liquidAccentColor
+        }
+
+        NumberAnimation on liquidPhase {
+            running: surface.liquidStyle && surface.visible && !Theme.reduceMotion
+            loops: Animation.Infinite
+            from: 0
+            to: 1
+            duration: 11000
+            easing.type: Easing.Linear
+        }
+
         // Hairline inner highlight along the top edge for a glass rim.
         Rectangle {
             anchors.left: parent.left
@@ -157,7 +242,7 @@ PluginComponent {
             height: 1
             radius: 0.5
             color: Theme.withAlpha("#ffffff", Theme.isLightMode ? 0.55 : 0.18)
-            visible: surface.blurActive
+            visible: surface.blurActive && !surface.liquidStyle
         }
     }
 
@@ -256,23 +341,27 @@ PluginComponent {
     property real allottedPrimarySize: 0
     readonly property bool dimPassiveItems: root.cfg.dimPassiveItems !== false
     readonly property bool glassBackdrop: root.cfg.glassBackdrop !== false
+    readonly property string capsuleStyle: {
+        const value = String(root.cfg.capsuleStyle ?? "frosted");
+        return value === "liquid" ? "liquid" : "frosted";
+    }
     readonly property bool monochromeTray: root.cfg.monochromeTray !== false
     readonly property bool enlargeOnHover: root.cfg.enlargeOnHover !== false
     readonly property int enlargePercentage: {
-        const value = Number(root.cfg.enlargePercentage ?? 120);
+        const value = Number(root.cfg.enlargePercentage ?? 140);
         if (isNaN(value))
-            return 120;
+            return 140;
         return Math.max(105, Math.min(160, value));
     }
-    // Hover feedback stays calm: even an older saved value above 120 renders
-    // at the 120% cap instead of colliding with neighbouring icons.
+    // Dock-like magnification up to 160%. Hovered delegates raise their z
+    // order so a magnified icon overlaps neighbours instead of being hidden.
     readonly property real hoverScaleRatio: root.enlargeOnHover
-        ? Math.min(root.enlargePercentage, 120) / 100
+        ? root.enlargePercentage / 100
         : 1
     readonly property int iconSizePercent: {
-        const value = Number(root.cfg.iconSizePercent ?? 100);
+        const value = Number(root.cfg.iconSizePercent ?? 125);
         if (isNaN(value))
-            return 100;
+            return 125;
         return Math.max(50, Math.min(200, value));
     }
     readonly property int itemSpacingSetting: {
@@ -905,7 +994,9 @@ PluginComponent {
 
             width: root.isVertical ? root.itemCrossSize : root.iconPixels
             height: root.isVertical ? root.iconPixels : root.itemCrossSize
-            z: root.dragState?.dragging && root.dragState.key === entry.key ? 10 : 0
+            z: root.dragState?.dragging && root.dragState.key === entry.key
+                ? 10
+                : (hovered ? 5 : 0)
 
             Component.onCompleted: root.registerDelegateItem(delegateRoot)
             // Plugin unload destroys the root before the last delegates;

@@ -28,8 +28,8 @@ windows and StatusNotifier tray into one compact launcher/focus strip.
 
 外观与收纳：
 
-- **双分区胶囊**：应用区（固定应用 + 运行窗口）和系统托盘区各自一层圆角胶囊，中间留缝；跟主题色的半透明渐变 + 细描边，启用毛玻璃时向合成器注册模糊区域，模糊不可用时自动退回更实的半透明底，不靠壁纸脸色吃饭。
-- **轻悬停**：悬停默认按 120% 放大，只在胶囊内剩余边距里上浮，配柔和主题高亮；旧配置里超过 120% 的数值也按 120% 生效。
+- **双分区胶囊 + 双材质**：应用区（固定应用 + 运行窗口）和系统托盘区各自一层圆角胶囊，中间留缝；用 `capsuleStyle` 在「磨砂毛玻璃」（默认，保留 2.4.0 的均匀磨砂 + 细描边）和「液态玻璃」（更清透，叠加流动高光、移动光泽、镜面边缘与柔和折射感）之间切换。两种材质都通过 `BlurService` 向合成器注册背景模糊，模糊不可用时自动退回更实的半透明底；液态玻璃是在模糊背景上加着色层，不采样背景像素做真实光学折射。
+- **悬停放大**：默认按 140% 放大（105–160% 可调），悬停图标会抬到相邻图标上方，不再受旧的 120% 上限约束；旧配置里保存的比例现在直接生效。
 - **层级分明的状态**：聚焦/运行中的应用带主题色底和细描边，运行点仍贴 bar 边；未运行的固定应用和闲置托盘项直接淡化；只有 `NeedsAttention` 保留红色。
 - **托盘单色化**：托盘图标默认按主题文字色统一成单色，彩色应用图标保持原样；可通过 `monochromeTray` 关闭。
 - **优先级收纳**：放不下时先收无窗口的固定应用和被动托盘项，尽量保住活跃应用、多窗口应用和需关注项；溢出按钮显示 `+N`，点开是带图标和名称的双列网格菜单，不再只是一串符号。
@@ -88,10 +88,11 @@ dms restart
 | `showAttentionDots` | true | NeedsAttention 闪烁角标 |
 | `dimPassiveItems` | true | 淡化闲置托盘项 |
 | `showIndicators` | true | 运行指示点 |
-| `enlargeOnHover` / `enlargePercentage` | true / 120 | 悬停放大（上限 120%） |
-| `glassBackdrop` | true | 双分区半透明毛玻璃胶囊；不可用时退回半透明底 |
+| `enlargeOnHover` / `enlargePercentage` | true / 140 | 悬停放大（105–160%，悬停项浮到邻位上方） |
+| `capsuleStyle` | `frosted` | 胶囊材质：`frosted` 磨砂毛玻璃 / `liquid` 液态玻璃 |
+| `glassBackdrop` | true | 双分区胶囊是否请求 DMS 背景模糊（两种材质通用，关闭后换更实底） |
 | `monochromeTray` | true | 托盘图标单色化，仅关注红点保留颜色 |
-| `iconSizePercent` | 100 | 图标大小（50–200%） |
+| `iconSizePercent` | 125 | 图标大小（50–200%） |
 | `itemSpacing` | 4 | 图标间距（px） |
 | `autoOverflow` | true | 按 DMS 分给插件的实际宽度自动压缩收纳 |
 | `filterByWorkspace` | false | 只显示当前工作区的窗口 |
@@ -130,6 +131,9 @@ node tests/test_matching.js
 # 独立运行 PID 扫描脚本
 python3 scripts/tray_pid_scan.py
 
+# 修改液态玻璃着色器后重新编译（Qt6 qsb；产物已随仓库提交）
+/usr/lib/qt6/bin/qsb --qt6 -b -o shaders/liquidGlass.frag.qsb shaders/liquidGlass.frag
+
 # 改动后热重载
 dms ipc plugins reload unifiedAppTray
 
@@ -143,6 +147,8 @@ qs -p /run/user/$(id -u)/dms-shell/*/log | tail -n 50
 UnifiedAppTrayWidget.qml     交互主体（列表、菜单、拖拽、点击/滚轮语义）
 UnifiedAppTraySettings.qml    设置页
 js/Matching.js                统一匹配核心（QML 与 Node 共用）
+shaders/liquidGlass.frag      液态玻璃高光/镜面/流动光泽着色器源码
+shaders/liquidGlass.frag.qsb  编译产物（ShaderEffect 加载）
 scripts/tray_pid_scan.py      托盘 PID/进程名扫描（QML Process 调用）
 tests/test_matching.js         Matching.js 单测
 ```

@@ -138,10 +138,21 @@ PluginSettings {
         color: Theme.surfaceText
     }
 
+    SelectionSetting {
+        settingKey: "capsuleStyle"
+        label: I18n.tr("胶囊材质")
+        description: I18n.tr("磨砂毛玻璃是原来的均匀磨砂加细描边；液态玻璃更清透，带流动高光、镜面边缘和柔和折射感。旧配置默认保留磨砂。")
+        options: [
+            { value: "frosted", label: I18n.tr("磨砂毛玻璃") },
+            { value: "liquid", label: I18n.tr("液态玻璃") }
+        ]
+        defaultValue: "frosted"
+    }
+
     ToggleSetting {
         settingKey: "glassBackdrop"
-        label: I18n.tr("分区毛玻璃胶囊")
-        description: I18n.tr("给应用区和系统托盘区各套一层半透明胶囊并请求合成器模糊；模糊不可用时退回半透明底色和细描边，仍保证图标可读。")
+        label: I18n.tr("胶囊背景模糊")
+        description: I18n.tr("给应用区和系统托盘区的胶囊请求合成器模糊，两种材质都生效；关闭后换成更实的半透明底和细描边，图标仍然清楚。")
         defaultValue: true
     }
 
@@ -174,25 +185,25 @@ PluginSettings {
     ToggleSetting {
         settingKey: "enlargeOnHover"
         label: I18n.tr("悬停放大")
-        description: I18n.tr("鼠标悬停时轻微放大并抬亮图标，给一点柔和的反馈。")
+        description: I18n.tr("鼠标悬停时放大并抬亮图标；放大后的图标会浮到相邻图标上方。")
         defaultValue: true
     }
 
     SliderSetting {
         settingKey: "enlargePercentage"
         label: I18n.tr("悬停放大比例")
-        description: I18n.tr("悬停时图标相对原始大小的百分比；上限 120%，旧配置里更高的值也按 120% 显示。")
-        defaultValue: 120
+        description: I18n.tr("悬停时图标相对原始大小的百分比，最高 160%；超过 130% 会明显叠到相邻图标上方。")
+        defaultValue: 140
         minimum: 105
-        maximum: 120
+        maximum: 160
         unit: "%"
     }
 
     SliderSetting {
         settingKey: "iconSizePercent"
         label: I18n.tr("图标大小")
-        description: I18n.tr("相对于面板默认图标大小的百分比。")
-        defaultValue: 100
+        description: I18n.tr("相对于面板默认图标大小的百分比；调大后图标会更贴近胶囊边缘。")
+        defaultValue: 125
         minimum: 50
         maximum: 200
         unit: "%"
