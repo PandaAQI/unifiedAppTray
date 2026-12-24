@@ -1,8 +1,8 @@
 {
   "id": "unifiedAppTray",
   "name": "统一应用托盘",
-  "description": "把固定应用、运行窗口和系统托盘合并成一条，支持磨砂毛玻璃与跟随壁纸取色的液态玻璃胶囊，点击即可打开或聚焦。",
-  "version": "2.6.0",
+  "description": "把固定应用、运行窗口和系统托盘合并成同一条连续胶囊，用三态区分运行、后台驻留与固定未运行，支持磨砂毛玻璃与跟随壁纸取色的液态玻璃材质。",
+  "version": "2.7.0",
   "author": "dpxwz",
   "type": "widget",
   "capabilities": [

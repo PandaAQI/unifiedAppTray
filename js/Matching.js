@@ -222,7 +222,9 @@ function selectOverflow(items, maxVisible) {
 // Capsule layout width helpers
 // ---------------------------------------------------------------------------
 
-// Main-axis width of one capsule holding `count` equal slots.
+// Main-axis width of a standalone capsule holding `count` equal slots.
+// Kept as a building block and public helper; the real widget is one
+// continuous capsule, so layoutWidth() below does not simply add two of these.
 function slotWidth(count, options) {
     const slots = Math.max(0, Math.floor(Number(count) || 0));
     if (slots <= 0)
@@ -234,39 +236,38 @@ function slotWidth(count, options) {
     return padding * 2 + slots * icon + Math.max(0, slots - 1) * spacing;
 }
 
-// Combined main-axis width of the app and tray capsules (plus section gap).
+// Main-axis width of the single unified capsule: one padding pair, app
+// slots first, one slightly wider breathing gap, then tray/overflow slots.
+// `appSlots` is pinned/windowed apps (plus launcher); `traySlots` is
+// background tray items, hidden restore and the trailing overflow button.
 function layoutWidth(appSlots, traySlots, options) {
     const opts = options || {};
     const app = Math.max(0, Math.floor(Number(appSlots) || 0));
     const tray = Math.max(0, Math.floor(Number(traySlots) || 0));
-    const gap = Math.max(0, Number(opts.sectionGap) || 0);
-    let width = slotWidth(app, opts) + slotWidth(tray, opts);
-    if (app > 0 && tray > 0)
-        width += gap;
-    return width;
+    const total = app + tray;
+    if (total <= 0)
+        return 0;
+    const icon = Math.max(0, Number(opts.iconSize) || 0);
+    const spacing = Math.max(0, Number(opts.spacing) || 0);
+    const padding = Math.max(0, Number(opts.capsulePadding) || 0);
+    const bothSides = app > 0 && tray > 0;
+    const gap = bothSides ? Math.max(0, Number(opts.sectionGap) || 0) : 0;
+    const normalGaps = bothSides ? Math.max(0, total - 2) : Math.max(0, total - 1);
+    return padding * 2 + total * icon + normalGaps * spacing + gap;
 }
 
-// Decide how a displayed item list maps onto the two capsules for a given
+// Decide how a displayed item list maps onto the unified capsule for a given
 // maxVisible cap. `extraAppSlots` is the launcher button, `extraTraySlots`
 // is the hidden-tray restore button; both are visual slots outside the cap.
+// The single overflow button always trails the whole strip in the tray group,
+// so one `+N` manages everything that did not fit.
 function layoutPlan(items, maxVisible, options) {
     const list = Array.isArray(items) ? items : [];
     const opts = options || {};
     const extraApp = Math.max(0, Math.floor(Number(opts.extraAppSlots) || 0));
     const extraTray = Math.max(0, Math.floor(Number(opts.extraTraySlots) || 0));
     const selection = selectOverflow(list, maxVisible);
-    let hasApp = false;
-    let hasTray = false;
-    for (let i = 0; i < list.length; i++) {
-        if (sectionForEntry(list[i]) === "app")
-            hasApp = true;
-        else
-            hasTray = true;
-    }
     const hasOverflow = selection.hidden.length > 0;
-    // Overflow joins the app capsule whenever an app capsule exists (even a
-    // launcher-only one); otherwise it stays with the tray capsule.
-    const overflowInApp = hasOverflow && (hasApp || extraApp > 0 || !hasTray);
     let visibleApp = 0;
     let visibleTray = 0;
     for (let i = 0; i < selection.visible.length; i++) {
@@ -279,14 +280,13 @@ function layoutPlan(items, maxVisible, options) {
         "visible": selection.visible,
         "hidden": selection.hidden,
         "overflow": hasOverflow,
-        "overflowInApp": overflowInApp,
-        "appSlots": visibleApp + extraApp + (overflowInApp ? 1 : 0),
-        "traySlots": visibleTray + extraTray + (hasOverflow && !overflowInApp ? 1 : 0)
+        "appSlots": visibleApp + extraApp,
+        "traySlots": visibleTray + extraTray + (hasOverflow ? 1 : 0)
     };
 }
 
-// Largest maxVisible cap whose resulting two-capsule plan fits the available
-// content width. Returns 0 if even one overflow slot is too wide.
+// Largest maxVisible cap whose resulting unified-capsule plan fits the
+// available content width. Returns 0 if even one overflow slot is too wide.
 function fitMaxVisibleItems(availableWidth, items, options) {
     const list = Array.isArray(items) ? items : [];
     if (list.length === 0)

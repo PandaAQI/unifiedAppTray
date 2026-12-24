@@ -19,10 +19,11 @@ PluginComponent {
 
     layerNamespacePlugin: "unified-app-tray"
 
-    component SectionSurface: Rectangle {
-    // One translucent capsule for a bar section (apps or system tray).
-    // Registers itself with DMS's compositor blur region when blur is available;
-    // otherwise the more opaque translucent fill keeps icons readable.
+    component CapsuleSurface: Rectangle {
+    // One continuous translucent capsule for the whole strip. Windowed/pinned
+    // apps and background tray items share this single glass shell; it registers
+    // once with DMS's compositor blur region when blur is available, otherwise
+    // the more opaque translucent fill keeps icons readable.
         id: surface
 
         property var hostRoot: null
@@ -375,7 +376,9 @@ PluginComponent {
         const value = String(root.cfg.capsuleStyle ?? "frosted");
         return value === "liquid" ? "liquid" : "frosted";
     }
-    readonly property bool monochromeTray: root.cfg.monochromeTray !== false
+    // Opt-in only: by default tray icons keep their original colour just like
+    // app icons, so one icon language spans the single capsule.
+    readonly property bool monochromeTray: root.cfg.monochromeTray === true
     readonly property bool enlargeOnHover: root.cfg.enlargeOnHover !== false
     readonly property int enlargePercentage: {
         const value = Number(root.cfg.enlargePercentage ?? 140);
@@ -416,8 +419,9 @@ PluginComponent {
     readonly property real indicatorThickness: Math.max(0, (root.itemCrossSize - root.iconPixels) / 2)
     readonly property real itemSize: root.itemCrossSize
 
-    // Two translucent capsules: per-section padding along the bar axis and a
-    // small gap between the app capsule and the tray capsule.
+    // One continuous capsule: padding at both ends along the bar axis and a
+    // slightly wider breathing gap between windowed/pinned apps and background
+    // tray items (no divider or second glass shell).
     readonly property real capsulePadding: Math.max(4, Math.round(root.iconPixels * 0.18))
     readonly property real sectionGap: Math.max(3, Math.round(root.iconPixels * 0.12))
     readonly property real barDpr: root.parentScreen ? CompositorService.getScreenScale(root.parentScreen) : 1
@@ -755,24 +759,25 @@ PluginComponent {
 
     horizontalBarPill: Component {
         Item {
-            implicitWidth: row.implicitWidth
+            implicitWidth: unifiedCapsule.width
             implicitHeight: root.itemSize
 
-            Row {
-                id: row
+            CapsuleSurface {
+                id: unifiedCapsule
+                hostRoot: root
                 anchors.centerIn: parent
-                spacing: root.sectionGap
+                visible: appRow.visible || trayRow.visible
+                width: visible ? contentRow.implicitWidth + root.capsulePadding * 2 : 0
+                height: root.itemSize
 
-                SectionSurface {
-                    id: appCapsule
-                    hostRoot: root
-                    visible: root.displayedAppItems.length > 0 || root.showLauncherButton
-                    width: appRow.implicitWidth + root.capsulePadding * 2
-                    height: root.itemSize
+                Row {
+                    id: contentRow
+                    anchors.centerIn: parent
+                    spacing: 0
 
                     Row {
                         id: appRow
-                        anchors.centerIn: parent
+                        visible: root.displayedAppItems.length > 0 || root.showLauncherButton
                         spacing: root.itemSpacingSetting
 
                         Loader {
@@ -789,18 +794,16 @@ PluginComponent {
                             delegate: unifiedDelegate
                         }
                     }
-                }
 
-                SectionSurface {
-                    id: trayCapsule
-                    hostRoot: root
-                    visible: root.displayedTrayItems.length > 0
-                    width: trayRow.implicitWidth + root.capsulePadding * 2
-                    height: root.itemSize
+                    Item {
+                        visible: appRow.visible && trayRow.visible
+                        width: visible ? root.sectionGap : 0
+                        height: 1
+                    }
 
                     Row {
                         id: trayRow
-                        anchors.centerIn: parent
+                        visible: root.displayedTrayItems.length > 0
                         spacing: root.itemSpacingSetting
 
                         Repeater {
@@ -819,23 +822,24 @@ PluginComponent {
     verticalBarPill: Component {
         Item {
             implicitWidth: root.itemSize
-            implicitHeight: column.implicitHeight
+            implicitHeight: unifiedCapsuleV.height
 
-            Column {
-                id: column
+            CapsuleSurface {
+                id: unifiedCapsuleV
+                hostRoot: root
                 anchors.centerIn: parent
-                spacing: root.sectionGap
+                visible: appColumn.visible || trayColumn.visible
+                width: root.itemSize
+                height: visible ? contentColumn.implicitHeight + root.capsulePadding * 2 : 0
 
-                SectionSurface {
-                    id: appCapsuleV
-                    hostRoot: root
-                    visible: root.displayedAppItems.length > 0 || root.showLauncherButton
-                    width: root.itemSize
-                    height: appColumn.implicitHeight + root.capsulePadding * 2
+                Column {
+                    id: contentColumn
+                    anchors.centerIn: parent
+                    spacing: 0
 
                     Column {
                         id: appColumn
-                        anchors.centerIn: parent
+                        visible: root.displayedAppItems.length > 0 || root.showLauncherButton
                         spacing: root.itemSpacingSetting
 
                         Loader {
@@ -852,18 +856,16 @@ PluginComponent {
                             delegate: unifiedDelegate
                         }
                     }
-                }
 
-                SectionSurface {
-                    id: trayCapsuleV
-                    hostRoot: root
-                    visible: root.displayedTrayItems.length > 0
-                    width: root.itemSize
-                    height: trayColumn.implicitHeight + root.capsulePadding * 2
+                    Item {
+                        visible: appColumn.visible && trayColumn.visible
+                        width: 1
+                        height: visible ? root.sectionGap : 0
+                    }
 
                     Column {
                         id: trayColumn
-                        anchors.centerIn: parent
+                        visible: root.displayedTrayItems.length > 0
                         spacing: root.itemSpacingSetting
 
                         Repeater {
@@ -942,36 +944,42 @@ PluginComponent {
             readonly property bool isHiddenRecovery: entry.kind === "hidden"
             readonly property bool isSpecialButton: isOverflow || isHiddenRecovery
             readonly property string barEdge: root.axis?.edge || "top"
-            readonly property string entrySection: Matching.sectionForEntry(entry)
-            readonly property bool isTraySection: entrySection === "tray"
-            // Tray-only monochrome treatment keeps full-colour pinned/running
-            // app icons intact while giving tray glyphs one readable style.
+            readonly property int windowCount: Number(entry.windowCount || 0)
+            readonly property bool hasWindows: windowCount > 0
+            readonly property bool isTrayBacked: !isSpecialButton
+                && entry.trayItem !== null && entry.trayItem !== undefined
+            // One icon language across the strip: tray icons keep their own
+            // colour like app icons unless the user explicitly enables mono.
             readonly property bool trayMonochrome: root.monochromeTray
-                && isTraySection
-                && !isSpecialButton
+                && isTrayBacked
             readonly property int overflowCount: (entry.hiddenItems || []).length
             readonly property real dotSize: Math.max(4, Math.round(root.iconPixels * 0.1))
             readonly property int dotCount: {
                 if (isSpecialButton || !root.showIndicators)
                     return 0;
-                const count = Number(entry.windowCount || 0);
-                return count > 0 ? Math.min(4, count) : 0;
+                return hasWindows ? Math.min(4, windowCount) : 0;
             }
             readonly property bool hovered: mouseArea.containsMouse
             readonly property real hoverScale: !isSpecialButton && root.enlargeOnHover && hovered ? root.hoverScaleRatio : 1
-            // Pinned apps without a window step back one level; passive tray
-            // items step back further when dimming is enabled. Hover restores
-            // full opacity for readability.
+            // Unified three states:
+            // windowed = normal brightness + solid dots (focused dot accent),
+            // background resident = slightly dimmed + hollow ring,
+            // pinned but not running = faintest + no dot.
+            readonly property bool backgroundResident: isTrayBacked && !hasWindows
             readonly property bool pinnedIdle: !isSpecialButton
                 && entry.isPinned === true
-                && Number(entry.windowCount || 0) <= 0
+                && !hasWindows
+                && !backgroundResident
+            readonly property bool showHollowDot: !isSpecialButton
+                && backgroundResident
+                && root.showIndicators
             readonly property real idleOpacity: pinnedIdle
-                ? 0.68
-                : (entry.isPassive === true && root.dimPassiveItems ? 0.55 : 1)
-            readonly property real effectiveOpacity: hovered ? 1 : idleOpacity
-            readonly property bool activeApp: !isSpecialButton
-                && entrySection === "app"
-                && (entry.isFocused === true || dotCount > 0)
+                ? 0.55
+                : (backgroundResident
+                    ? (isPassive && root.dimPassiveItems ? 0.62 : 0.80)
+                    : 1)
+            readonly property real effectiveOpacity: hovered || needsAttention ? 1 : idleOpacity
+            readonly property bool activeApp: !isSpecialButton && hasWindows
             // Lift only into the free margin the scaled icon leaves inside
             // the capsule, so calm hover never covers the glass border.
             readonly property real hoverLift: Math.max(0, Math.min(1,
@@ -987,7 +995,7 @@ PluginComponent {
                 return barEdge === "bottom" ? hoverLift : -hoverLift;
             }
             // Always draw the icon exactly as the app provides it; the
-            // monochrome tray effect is opt-out via `monochromeTray`.
+            // monochrome tray effect is opt-in via `monochromeTray`.
             readonly property string iconUrl: entry.iconSource || ""
             readonly property bool needsAttention: entry.needsAttention === true
             readonly property bool isPassive: entry.isPassive === true
@@ -1009,9 +1017,7 @@ PluginComponent {
             }
 
             function isDotFocused(dotIndex) {
-                if (entry.isFocused !== true)
-                    return false;
-                if (entry.kind !== "window" && entry.kind !== "tray" && entry.kind !== "pinned")
+                if (entry.isFocused !== true || !delegateRoot.hasWindows)
                     return false;
                 const windows = entry.windows || [];
                 if (windows.length <= 1)
@@ -1224,16 +1230,30 @@ PluginComponent {
 
             Item {
                 id: indicatorSlot
-                visible: delegateRoot.dotCount > 0
+                visible: delegateRoot.dotCount > 0 || delegateRoot.showHollowDot
                 x: root.isVertical ? (delegateRoot.barEdge === "left" ? 0 : parent.width - width) : 0
                 y: root.isVertical ? 0 : (root.laneOnTop ? 0 : parent.height - height)
                 width: root.isVertical ? root.indicatorThickness : parent.width
                 height: root.isVertical ? parent.height : root.indicatorThickness
 
+                // Background-resident tray items get a hollow ring in place
+                // of the solid windowed dot.
+                Rectangle {
+                    anchors.centerIn: parent
+                    visible: delegateRoot.showHollowDot
+                    width: delegateRoot.dotSize
+                    height: width
+                    radius: width / 2
+                    color: "transparent"
+                    border.width: Math.max(1, Math.round(delegateRoot.dotSize * 0.25))
+                    border.color: Theme.surfaceTextSecondary
+                    opacity: 0.85
+                }
+
                 Row {
                     anchors.centerIn: parent
                     spacing: Theme.spacingXXS
-                    visible: !root.isVertical
+                    visible: !root.isVertical && delegateRoot.dotCount > 0
                     width: implicitWidth
 
                     Repeater {
@@ -1265,7 +1285,7 @@ PluginComponent {
                 Column {
                     anchors.centerIn: parent
                     spacing: Theme.spacingXXS
-                    visible: root.isVertical
+                    visible: root.isVertical && delegateRoot.dotCount > 0
                     height: implicitHeight
 
                     Repeater {
@@ -1601,7 +1621,7 @@ PluginComponent {
             actions.push({
                 "action": "pin",
                 "icon": pinned ? "keep_off" : "push_pin",
-                "label": pinned ? I18n.tr("取消固定") : I18n.tr("固定到托盘")
+                "label": pinned ? I18n.tr("取消固定") : I18n.tr("固定到应用栏")
             });
         }
         if ((entry.windows?.length ?? 0) > 0) {
@@ -1615,8 +1635,9 @@ PluginComponent {
         return actions;
     }
 
-    // Right-click menu modelled on the built-in dock: window rows with
-    // minimise/close buttons, then pin, then close, all in one level.
+    // One right-click menu per entry, whatever its state: window rows with
+    // minimise/close buttons, the native tray menu when present, then unified
+    // footer actions (new window, pin/unpin, close).
     Loader {
         id: windowContextMenuLoader
         active: false
@@ -2116,7 +2137,9 @@ PluginComponent {
                                 id: overflowTile
                                 required property var modelData
                                 readonly property bool trayMonochrome: root.monochromeTray
-                                    && Matching.sectionForEntry(modelData) === "tray"
+                                    && !!modelData?.trayItem
+                                readonly property bool backgroundResident: !!modelData?.trayItem
+                                    && Number(modelData?.windowCount || 0) === 0
                                 readonly property bool attention: modelData?.needsAttention === true
                                 width: overflowRect.dims.tileWidth
                                 height: overflowRect.dims.tileHeight
@@ -2150,6 +2173,7 @@ PluginComponent {
                                             asynchronous: true
                                             fillMode: Image.PreserveAspectFit
                                             visible: status === Image.Ready
+                                            opacity: overflowTile.backgroundResident && !overflowTileMouse.containsMouse ? 0.82 : 1
                                             layer.enabled: overflowTile.trayMonochrome
                                             layer.effect: MultiEffect {
                                                 saturation: overflowTile.trayMonochrome ? -1 : 0
@@ -2163,6 +2187,7 @@ PluginComponent {
                                             name: "apps"
                                             size: 24
                                             color: Theme.widgetTextColor
+                                            opacity: overflowTile.backgroundResident && !overflowTileMouse.containsMouse ? 0.82 : 1
                                             visible: !overflowIcon.visible
                                         }
 
@@ -3406,14 +3431,12 @@ PluginComponent {
 
         let overflowEntry = null;
         if (selection.hidden.length > 0) {
-            // Overflow belongs to whichever capsule is present; apps win ties
-            // so the launcher-only / mixed case keeps the tray capsule clean.
-            const hasAppSection = root.showLauncherButton
-                || items.some(item => Matching.sectionForEntry(item) === "app");
+            // One overflow button at the tail of the whole strip, covering
+            // apps and background tray items together.
             overflowEntry = {
                 "key": "overflow:menu",
                 "kind": "overflow",
-                "section": hasAppSection ? "app" : "tray",
+                "section": "tray",
                 "displayName": "",
                 "hiddenItems": selection.hidden,
                 "trayItem": null,
@@ -3422,7 +3445,7 @@ PluginComponent {
                 "appId": "",
                 "iconSource": "",
                 "fallbackText": "",
-                "tooltipText": I18n.tr("%1 more apps").arg(selection.hidden.length),
+                "tooltipText": I18n.tr("还有 %1 项").arg(selection.hidden.length),
                 "windowCount": selection.hidden.length,
                 "isFocused": false,
                 "needsAttention": false,
@@ -3454,17 +3477,15 @@ PluginComponent {
             };
         }
 
-        // Flat order matches the on-screen order: app capsule entries,
-        // optional app overflow, tray capsule entries, optional tray overflow,
-        // then the hidden-tray restore button.
+        // Flat order matches the on-screen order inside the single capsule:
+        // windowed/pinned apps, background tray items, the unified overflow
+        // button, then the hidden-tray restore button.
         const displayed = [];
         for (let i = 0; i < visibleApp.length; i++)
             displayed.push(visibleApp[i]);
-        if (overflowEntry && overflowEntry.section === "app")
-            displayed.push(overflowEntry);
         for (let i = 0; i < visibleTray.length; i++)
             displayed.push(visibleTray[i]);
-        if (overflowEntry && overflowEntry.section === "tray")
+        if (overflowEntry)
             displayed.push(overflowEntry);
         if (hiddenEntry)
             displayed.push(hiddenEntry);

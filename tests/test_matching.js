@@ -158,35 +158,45 @@ const passiveFirst = M.selectOverflow([
 eq(passiveFirst.hidden.map(e => e.name), ["pinnedIdle", "passiveTray"], "selectOverflow hides both lows, passive first");
 eq(passiveFirst.visible.map(e => e.name), ["activeTray", "multi"], "selectOverflow keeps active entries");
 
-// --- capsule layout width helpers --------------------------------------
+// --- unified capsule layout width helpers ------------------------------
 const L = { "iconSize": 30, "spacing": 6, "capsulePadding": 6, "sectionGap": 4 };
 eq(M.slotWidth(0, L), 0, "slotWidth empty");
 eq(M.slotWidth(1, L), 42, "slotWidth one slot");
 eq(M.slotWidth(3, L), 114, "slotWidth three slots");
-eq(M.layoutWidth(6, 3, L), 340, "layoutWidth two capsules with gap");
+eq(M.layoutWidth(0, 0, L), 0, "layoutWidth empty");
+eq(M.layoutWidth(6, 3, L), 328, "layoutWidth single capsule with breathing gap");
 eq(M.layoutWidth(0, 3, L), 114, "layoutWidth tray only");
 eq(M.layoutWidth(2, 0, L), 78, "layoutWidth app only");
+eq(M.layoutWidth(1, 1, L), 76, "layoutWidth app and tray share one capsule padding");
 
 const planAll = M.layoutPlan(mixed, 0, { ...L, "extraAppSlots": 1, "extraTraySlots": 1 });
-eq([planAll.appSlots, planAll.traySlots, planAll.overflow], [4, 4, false], "layoutPlan counts sections plus extras");
+eq([planAll.appSlots, planAll.traySlots, planAll.overflow], [4, 4, false], "layoutPlan counts groups plus extras");
 const planCapped = M.layoutPlan(mixed, 4, { ...L, "extraAppSlots": 1, "extraTraySlots": 1 });
-eq([planCapped.appSlots, planCapped.traySlots, planCapped.overflowInApp], [4, 2, true], "layoutPlan adds overflow to app capsule");
+eq([planCapped.appSlots, planCapped.traySlots, planCapped.overflow], [3, 3, true], "layoutPlan puts overflow at the tail of the unified strip");
 const trayOnlyPlan = M.layoutPlan([{ "kind": "tray" }, { "kind": "tray" }, { "kind": "tray" }], 2, L);
-eq([trayOnlyPlan.appSlots, trayOnlyPlan.traySlots, trayOnlyPlan.overflowInApp], [0, 2, false], "layoutPlan puts overflow in tray when no apps");
+eq([trayOnlyPlan.appSlots, trayOnlyPlan.traySlots, trayOnlyPlan.overflow], [0, 2, true], "layoutPlan keeps tray overflow in place");
+const appOnlyPlan = M.layoutPlan([
+    { "kind": "pinned", "isPinned": true, "windowCount": 0 },
+    { "kind": "pinned", "isPinned": true, "windowCount": 0 },
+    { "kind": "pinned", "isPinned": true, "windowCount": 0 }
+], 2, L);
+eq([appOnlyPlan.appSlots, appOnlyPlan.traySlots, appOnlyPlan.overflow], [1, 1, true], "layoutPlan moves app-only overflow to trailing tray group");
 
 const fiveApps = Array.from({ length: 5 }, (_, i) => ({ "name": `app${i}`, "kind": "pinned", "isPinned": true, "windowCount": 0 }));
 eq(M.fitMaxVisibleItems(186, fiveApps, L), 5, "fitMaxVisibleItems all fit");
 eq(M.fitMaxVisibleItems(150, fiveApps, L), 4, "fitMaxVisibleItems reserves overflow slot");
-eq(M.fitMaxVisibleItems(149, fiveApps, L), 3, "fitMaxVisibleItems drops below exact width");
+eq(M.fitMaxVisibleItems(148, fiveApps, L), 4, "fitMaxVisibleItems trailing overflow fits exactly");
+eq(M.fitMaxVisibleItems(147, fiveApps, L), 3, "fitMaxVisibleItems drops below overflow strip width");
 eq(M.fitMaxVisibleItems(42, fiveApps, L), 1, "fitMaxVisibleItems one overflow slot");
 eq(M.fitMaxVisibleItems(41, fiveApps, L), 0, "fitMaxVisibleItems too narrow");
 eq(M.fitMaxVisibleItems(0, [], L), 0, "fitMaxVisibleItems empty list");
 
 const appAndTray = [{ "kind": "pinned", "isPinned": true, "windowCount": 0 }, { "kind": "tray", "windowCount": 0 }];
-eq(M.fitMaxVisibleItems(88, appAndTray, L), 2, "fitMaxVisibleItems two capsules fit");
-eq(M.fitMaxVisibleItems(87, appAndTray, L), 1, "fitMaxVisibleItems falls to app overflow only");
-eq(M.fitMaxVisibleItems(124, appAndTray, { ...L, "extraTraySlots": 1 }), 2, "fitMaxVisibleItems includes hidden restore slot");
-eq(M.fitMaxVisibleItems(87, appAndTray, { ...L, "extraTraySlots": 1 }), 0, "fitMaxVisibleItems hidden restore slot blocks one-slot layout");
+eq(M.fitMaxVisibleItems(76, appAndTray, L), 2, "fitMaxVisibleItems single capsule fits app and tray");
+eq(M.fitMaxVisibleItems(75, appAndTray, L), 1, "fitMaxVisibleItems falls to overflow-only strip");
+eq(M.fitMaxVisibleItems(112, appAndTray, { ...L, "extraTraySlots": 1 }), 2, "fitMaxVisibleItems includes hidden restore slot");
+eq(M.fitMaxVisibleItems(111, appAndTray, { ...L, "extraTraySlots": 1 }), 1, "fitMaxVisibleItems hidden restore forces overflow-only");
+eq(M.fitMaxVisibleItems(77, appAndTray, { ...L, "extraTraySlots": 1 }), 0, "fitMaxVisibleItems hidden restore blocks narrow layout");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

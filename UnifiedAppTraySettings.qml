@@ -18,7 +18,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: I18n.tr("把固定应用、运行中的窗口和系统托盘合并到一条。左键点击聚焦或启动，中键关闭窗口或执行托盘备用操作，滚轮切换同应用的多个窗口，按住拖动可调整图标顺序（运行中的应用也能拖），右键打开菜单。")
+        text: I18n.tr("把固定应用、运行中的窗口和系统托盘合并到同一条连续胶囊里。有窗口＝正常亮度＋实心点，后台驻留＝稍暗＋空心圈，仅固定未运行＝最淡无点。左键点击聚焦或启动，中键关闭窗口或执行托盘备用操作，滚轮切换同应用的多个窗口，按住拖动可调整图标顺序，右键在一个菜单里管理窗口、托盘项和固定状态。")
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -42,7 +42,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "showPinnedApps"
         label: I18n.tr("固定应用")
-        description: I18n.tr("显示固定到面板的应用。右键任意应用图标即可固定或取消固定。")
+        description: I18n.tr("显示固定到应用栏的应用。右键任意应用图标即可固定或取消固定。")
         defaultValue: true
     }
 
@@ -56,7 +56,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "showTrayItems"
         label: I18n.tr("系统托盘")
-        description: I18n.tr("显示后台托盘应用，例如 Steam、FlClash 和输入法。")
+        description: I18n.tr("显示后台驻留的托盘项，例如 Steam、FlClash 和输入法；它们以稍暗图标和空心圈区分。")
         defaultValue: true
     }
 
@@ -77,7 +77,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "dimPassiveItems"
         label: I18n.tr("淡化闲置托盘")
-        description: I18n.tr("没有窗口且处于被动状态的托盘图标降低不透明度，让活跃应用更醒目。")
+        description: I18n.tr("后台托盘项本身已略压暗；打开后处于被动状态的托盘项再暗一档，让活跃应用更醒目。")
         defaultValue: true
     }
 
@@ -98,7 +98,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "autoOverflow"
         label: I18n.tr("按可用宽度自动收纳")
-        description: I18n.tr("分区空间变窄时自动压缩收起图标，优先保留活跃应用；关闭后只按固定数量上限收纳。")
+        description: I18n.tr("整条空间变窄时自动把图标收进末端的 +N，优先保留活跃应用与需要关注的后台项；关闭后只按固定数量上限收纳。")
         defaultValue: true
     }
 
@@ -112,14 +112,14 @@ PluginSettings {
     ToggleSetting {
         settingKey: "showLauncherButton"
         label: I18n.tr("启动器按钮")
-        description: I18n.tr("在托盘最前面显示应用启动器按钮。面板已有启动器时可以保持关闭。")
+        description: I18n.tr("在胶囊最前面显示应用启动器按钮。面板已有启动器时可以保持关闭。")
         defaultValue: false
     }
 
     ToggleSetting {
         settingKey: "showOverflowBadge"
         label: I18n.tr("溢出数量角标")
-        description: I18n.tr("有图标被收进溢出菜单时，在按钮上显示 +N 数量角标；点开是带图标和名称的网格菜单。")
+        description: I18n.tr("有图标放不下时，在胶囊末端显示 +N；点开一个网格菜单统一管理被收起的所有应用和后台项。")
         defaultValue: true
     }
 
@@ -141,7 +141,7 @@ PluginSettings {
     SelectionSetting {
         settingKey: "capsuleStyle"
         label: I18n.tr("胶囊材质")
-        description: I18n.tr("磨砂毛玻璃是原来的均匀磨砂加细描边；液态玻璃更清透，带流动高光与镜面边缘，折射色取自当前壁纸的动态调色板。旧配置默认保留磨砂。")
+        description: I18n.tr("整条胶囊的材质：磨砂毛玻璃是均匀磨砂加细描边；液态玻璃更清透，带流动高光与镜面边缘，折射色取自当前壁纸的动态调色板。旧配置默认保留磨砂。")
         options: [
             { value: "frosted", label: I18n.tr("磨砂毛玻璃") },
             { value: "liquid", label: I18n.tr("液态玻璃") }
@@ -152,28 +152,28 @@ PluginSettings {
     ToggleSetting {
         settingKey: "glassBackdrop"
         label: I18n.tr("胶囊背景模糊")
-        description: I18n.tr("给应用区和系统托盘区的胶囊请求合成器模糊，两种材质都生效；关闭后换成更实的半透明底和细描边，图标仍然清楚。")
+        description: I18n.tr("给整条应用胶囊请求合成器模糊，两种材质都生效；关闭后换成更实的半透明底和细描边，图标仍然清楚。")
         defaultValue: true
     }
 
     ToggleSetting {
         settingKey: "monochromeTray"
         label: I18n.tr("托盘图标单色化")
-        description: I18n.tr("系统托盘图标统一成跟随主题的单色线条风格，只有需要关注的红点保留颜色；彩色应用图标不受影响。")
-        defaultValue: true
+        description: I18n.tr("默认关闭：托盘来源的图标保留原色，与应用图标保持同一套观感；打开后托盘来源图标统一成跟随主题的单色，需要关注的红点仍保留颜色。")
+        defaultValue: false
     }
 
     ToggleSetting {
         settingKey: "showIndicators"
-        label: I18n.tr("运行指示点")
-        description: I18n.tr("在图标靠近屏幕边缘的一侧显示运行指示点，与内置应用 Dock 一致。")
+        label: I18n.tr("状态指示点")
+        description: I18n.tr("在图标靠近屏幕边缘的一侧显示状态点：实心点表示有窗口（聚焦窗口用主题色加长），空心圈表示后台驻留，仅固定未运行不亮灯。")
         defaultValue: true
     }
 
     SelectionSetting {
         settingKey: "indicatorSide"
-        label: I18n.tr("指示点位置")
-        description: I18n.tr("运行窗口点贴哪一侧：自动跟随 bar 所在边，或固定在上/下。红点角标始终待在它的对角，两种状态不挤同一侧。")
+        label: I18n.tr("状态点位置")
+        description: I18n.tr("状态点/空心圈贴哪一侧：自动跟随 bar 所在边，或固定在上/下。红点角标始终待在它的对角，两种状态不挤同一侧。")
         options: [
             { value: "auto", label: I18n.tr("自动（跟 bar 边）") },
             { value: "top", label: I18n.tr("在上面") },
@@ -222,7 +222,7 @@ PluginSettings {
     SliderSetting {
         settingKey: "maxVisibleItems"
         label: I18n.tr("最大显示数量")
-        description: I18n.tr("0 表示全部显示。超出数量时优先保留活跃窗口、多窗口应用和需要关注的项，空闲固定应用与被动托盘项先收进菜单。")
+        description: I18n.tr("0 表示全部显示。超出数量时优先保留活跃窗口、多窗口应用和需要关注的项，空闲固定应用与被动托盘项先收进末端统一的溢出菜单。")
         defaultValue: 0
         minimum: 0
         maximum: 30
