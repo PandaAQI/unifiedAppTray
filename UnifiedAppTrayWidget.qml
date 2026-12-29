@@ -43,9 +43,9 @@ PluginComponent {
         readonly property bool blurActive: blurWindow !== null
         property var _registeredWindow: null
 
-        // Rounded ends match the pill height; DMS reads these aliases when
-        // rebuilding the background blur region.
-        readonly property real blurRadius: Math.min(width, height) / 2
+        // Dock-like rounded-rectangle shelf instead of a full stadium pill.
+        // DMS reads these aliases when rebuilding the background blur region.
+        readonly property real blurRadius: Math.min(width, height) * 0.32
         readonly property real blurTopLeftRadius: blurRadius
         readonly property real blurTopRightRadius: blurRadius
         readonly property real blurBottomLeftRadius: blurRadius
@@ -90,7 +90,7 @@ PluginComponent {
             }
             const base = light ? Theme.surfaceContainerLow : Theme.surfaceContainerHigh;
             const alpha = surface.blurActive
-                ? (light ? 0.70 : 0.66)
+                ? (light ? 0.62 : 0.52)
                 : (light ? 0.90 : 0.86);
             return surface.tint(base, Theme.primary, light ? 0.05 : 0.08, alpha);
         }
@@ -109,7 +109,7 @@ PluginComponent {
             }
             const base = Theme.surfaceContainer;
             const alpha = surface.blurActive
-                ? (light ? 0.62 : 0.58)
+                ? (light ? 0.54 : 0.44)
                 : (light ? 0.86 : 0.82);
             return surface.tint(base, Theme.primary, 0.03, alpha);
         }
@@ -230,6 +230,7 @@ PluginComponent {
             property color accentColor: surface.liquidAccentColor
             property color secondaryColor: surface.liquidSecondaryColor
             property color tertiaryColor: surface.liquidTertiaryColor
+            property real cornerRadius: surface.radius
         }
 
         // Same rim/sheen pass on top of the icon row at low opacity, so the
@@ -251,6 +252,7 @@ PluginComponent {
             property color accentColor: surface.liquidAccentColor
             property color secondaryColor: surface.liquidSecondaryColor
             property color tertiaryColor: surface.liquidTertiaryColor
+            property real cornerRadius: surface.radius
         }
 
         NumberAnimation on liquidPhase {
@@ -260,6 +262,32 @@ PluginComponent {
             to: 1
             duration: 11000
             easing.type: Easing.Linear
+        }
+
+        // Frosted dock shelf: soft top-to-bottom glass sheen, like the Dock's
+        // translucent slab with a bright upper edge and shaded lower lip.
+        Rectangle {
+            anchors.fill: parent
+            radius: surface.radius
+            visible: !surface.liquidStyle
+            gradient: Gradient {
+                GradientStop {
+                    position: 0
+                    color: Theme.withAlpha("#ffffff", Theme.isLightMode ? 0.24 : 0.12)
+                }
+                GradientStop {
+                    position: 0.45
+                    color: Theme.withAlpha("#ffffff", 0)
+                }
+                GradientStop {
+                    position: 0.72
+                    color: Theme.withAlpha("#000000", 0)
+                }
+                GradientStop {
+                    position: 1
+                    color: Theme.withAlpha("#000000", Theme.isLightMode ? 0.04 : 0.14)
+                }
+            }
         }
 
         // Hairline inner highlight along the top edge for a glass rim.
@@ -272,8 +300,8 @@ PluginComponent {
             anchors.rightMargin: surface.radius
             height: 1
             radius: 0.5
-            color: Theme.withAlpha("#ffffff", Theme.isLightMode ? 0.55 : 0.18)
-            visible: surface.blurActive && !surface.liquidStyle
+            color: Theme.withAlpha("#ffffff", Theme.isLightMode ? 0.62 : 0.24)
+            visible: !surface.liquidStyle
         }
     }
 
@@ -393,9 +421,9 @@ PluginComponent {
         ? root.enlargePercentage / 100
         : 1
     readonly property int iconSizePercent: {
-        const value = Number(root.cfg.iconSizePercent ?? 125);
+        const value = Number(root.cfg.iconSizePercent ?? 130);
         if (isNaN(value))
-            return 125;
+            return 130;
         return Math.max(50, Math.min(200, value));
     }
     readonly property int itemSpacingSetting: {
@@ -425,6 +453,19 @@ PluginComponent {
     // tray items (no divider or second glass shell).
     readonly property real capsulePadding: Math.max(4, Math.round(root.iconPixels * 0.18))
     readonly property real sectionGap: Math.max(3, Math.round(root.iconPixels * 0.12))
+    // Dock-like glass shelf: give the icon + indicator stack breathing room
+    // above and below. The capsule may use the bar's own vertical padding
+    // (capped by barThickness) so icons don't touch the rim.
+    readonly property real capsuleVerticalPadding: Math.max(3, Math.round(root.iconPixels * 0.14))
+    readonly property real capsuleHeight: {
+        if (root.isVertical)
+            return root.itemSize;
+        const wanted = root.itemSize + root.capsuleVerticalPadding * 2;
+        const limit = root.barThickness > 0
+            ? Math.max(root.itemSize, root.barThickness - 4)
+            : wanted;
+        return Math.min(wanted, limit);
+    }
     readonly property real barDpr: root.parentScreen ? CompositorService.getScreenScale(root.parentScreen) : 1
     // Keep in lockstep with BarPill's own outer horizontal padding so the
     // natural/minimum widths line up with the DMS flexible layout.
@@ -730,7 +771,7 @@ PluginComponent {
     horizontalBarPill: Component {
         Item {
             implicitWidth: unifiedCapsule.width
-            implicitHeight: root.itemSize
+            implicitHeight: root.capsuleHeight
 
             CapsuleSurface {
                 id: unifiedCapsule
@@ -738,7 +779,7 @@ PluginComponent {
                 anchors.centerIn: parent
                 visible: appRow.visible || trayRow.visible
                 width: visible ? contentRow.implicitWidth + root.capsulePadding * 2 : 0
-                height: root.itemSize
+                height: root.capsuleHeight
 
                 Row {
                     id: contentRow

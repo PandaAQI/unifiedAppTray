@@ -141,7 +141,7 @@ PluginSettings {
     SelectionSetting {
         settingKey: "capsuleStyle"
         label: I18n.tr("胶囊材质")
-        description: I18n.tr("整条胶囊的材质：磨砂毛玻璃是均匀磨砂加细描边；液态玻璃更清透，带流动高光与镜面边缘，折射色取自当前壁纸的动态调色板。旧配置默认保留磨砂。")
+        description: I18n.tr("整条胶囊的材质：磨砂毛玻璃是均匀磨砂加细描边和高光，默认像经典 Dock 的深色玻璃托盘；液态玻璃更清透，带流动高光与镜面边缘，折射色取自当前壁纸的动态调色板。")
         options: [
             { value: "frosted", label: I18n.tr("磨砂毛玻璃") },
             { value: "liquid", label: I18n.tr("液态玻璃") }
@@ -202,8 +202,8 @@ PluginSettings {
     SliderSetting {
         settingKey: "iconSizePercent"
         label: I18n.tr("图标大小")
-        description: I18n.tr("相对于面板默认图标大小的百分比；调大后图标会更贴近胶囊边缘。")
-        defaultValue: 125
+        description: I18n.tr("相对于面板默认图标大小的百分比，默认 130%；胶囊按 Dock 风格在图标上下留出呼吸空间，调太大仍会贴近胶囊边缘。")
+        defaultValue: 130
         minimum: 50
         maximum: 200
         unit: "%"

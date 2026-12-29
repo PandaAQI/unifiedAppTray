@@ -21,6 +21,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 accentColor;
     vec4 secondaryColor;
     vec4 tertiaryColor;
+    float cornerRadius;
 } ubuf;
 
 void blend(inout vec3 rgb, inout float alpha, vec3 color, float amount) {
@@ -39,7 +40,7 @@ void main() {
     vec2 uv = qt_TexCoord0;
     vec2 px = uv * size;
     vec2 p = px - size * 0.5;
-    float radius = min(size.x, size.y) * 0.5;
+    float radius = clamp(ubuf.cornerRadius, 0.0, min(size.x, size.y) * 0.5);
     vec2 q = abs(p) - (size * 0.5 - vec2(radius));
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
     float inside = 1.0 - smoothstep(-1.3, 0.4, dist);
