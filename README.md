@@ -89,6 +89,7 @@ dms restart
 | `showAttentionDots` | true | NeedsAttention 闪烁角标 |
 | `dimPassiveItems` | true | 被动托盘项再暗一档 |
 | `showIndicators` | true | 状态指示点/空心圈 |
+| `indicatorSide` | `auto` | 状态点/空心圈贴哪一侧：`auto` 跟随 bar 边，或固定 `top` / `bottom` |
 | `enlargeOnHover` / `enlargePercentage` | true / 140 | 悬停放大（105–160%，悬停项浮到邻位上方） |
 | `capsuleStyle` | `frosted` | 胶囊材质：`frosted` 磨砂毛玻璃 / `liquid` 液态玻璃 |
 | `glassBackdrop` | true | 单胶囊是否请求 DMS 背景模糊（两种材质通用，关闭后换更实底） |
@@ -119,7 +120,8 @@ dms restart
 最小化恢复与 Niri overview 关闭）；Niri 独有窗口走 `NiriService.focusWindow`。
 
 托盘 PID 扫描：`scripts/tray_pid_scan.py` 通过 `busctl` 枚举 SNI 项、解析
-连接 PID 并展开进程子树。心跳间隔 5 分钟（托盘增删会即时重扫），单项约 0.1s。
+连接 PID 并展开进程子树。心跳间隔 5 分钟；托盘增删经 400ms 防抖后重扫，
+扫描进行中再次变化会在结束后补扫一次。单项约 0.1s。
 
 调试开关：`DMS_TRAY_NO_FOCUS=1` 环境变量可禁用「聚焦已有窗口」覆盖逻辑。
 

@@ -289,6 +289,7 @@ PluginComponent {
     property var attentionConsumed: ({})
     property var trayPidMap: ({})
     property var trayNameMap: ({})
+    property bool trayPidScanDirty: false
     property var hoveredItem: null
     property var delegateItems: []
     property bool isAutoHideBar: false
@@ -507,7 +508,10 @@ PluginComponent {
         _toplevelsUpdateTrigger;
         return CompositorService.sortedToplevels || [];
     }
-    readonly property var windowGroups: buildWindowGroups(sortedToplevels)
+    readonly property var windowGroups: {
+        root._workspaceTrigger;
+        return buildWindowGroups(sortedToplevels);
+    }
     readonly property var unifiedItems: buildUnifiedItems()
     readonly property var displayedItems: buildDisplayedItems()
     readonly property var displayedAppItems: (root.displayedItems || []).filter(item => Matching.sectionForEntry(item) === "app")
@@ -588,59 +592,6 @@ PluginComponent {
         Quickshell.execDetached(["notify-send", "-a", appHint, "-u", "normal", "-c", "unifiedtray-attention", title, body]);
     }
 
-    readonly property string trayIconTintMode: {
-        const configuredMode = SettingsData.systemTrayIconTintMode || "none";
-        switch (configuredMode) {
-        case "monochrome":
-        case "primary":
-        case "secondary":
-            return configuredMode;
-        default:
-            return "none";
-        }
-    }
-    readonly property bool trayIconTintEnabled: trayIconTintMode !== "none"
-    readonly property real trayIconTintSaturationAmount: {
-        const raw = SettingsData.systemTrayIconTintSaturation;
-        const value = (raw === undefined || raw === null) ? 50 : raw;
-        return Math.max(0, Math.min(100, value)) / 100;
-    }
-    readonly property real trayIconTintStrengthAmount: {
-        const raw = SettingsData.systemTrayIconTintStrength;
-        const value = (raw === undefined || raw === null) ? 135 : raw;
-        return Math.max(0, Math.min(200, value)) / 100;
-    }
-    readonly property real trayIconSaturation: {
-        switch (trayIconTintMode) {
-        case "monochrome":
-            return -1;
-        case "primary":
-        case "secondary":
-            return -root.trayIconTintSaturationAmount;
-        default:
-            return 0;
-        }
-    }
-    readonly property real trayIconColorization: {
-        switch (trayIconTintMode) {
-        case "primary":
-        case "secondary":
-            return root.trayIconTintStrengthAmount;
-        default:
-            return 0;
-        }
-    }
-    readonly property color trayIconTintColor: {
-        switch (trayIconTintMode) {
-        case "primary":
-            return Theme.primary;
-        case "secondary":
-            return Theme.secondary;
-        default:
-            return Theme.surfaceText;
-        }
-    }
-
     Connections {
         target: CompositorService
 
@@ -683,7 +634,16 @@ PluginComponent {
         }
     }
 
-    onAllTrayItemsChanged: root.rescanTrayPids()
+    onAllTrayItemsChanged: trayPidRescanTimer.restart()
+
+    // Tray startup registers several items in a burst; debounce so one scan
+    // covers the whole burst instead of spawning a python+busctl pass per item.
+    Timer {
+        id: trayPidRescanTimer
+        interval: 400
+        repeat: false
+        onTriggered: root.rescanTrayPids()
+    }
 
     // The scan only feeds the tray->window PID/name hints; tray add/remove
     // already triggers a rescan on its own. A slow heartbeat keeps hints
@@ -703,6 +663,16 @@ PluginComponent {
         command: ["python3", root.trayScanScriptPath]
         stdout: StdioCollector {
             onStreamFinished: root.parseTrayScan(text)
+        }
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                console.warn("[unifiedAppTray] tray PID scan exited with code " + exitCode);
+            // A tray change can land while a scan is still running. Remember
+            // it and run one more debounced pass instead of dropping it.
+            if (root.trayPidScanDirty) {
+                root.trayPidScanDirty = false;
+                trayPidRescanTimer.restart();
+            }
         }
     }
 
@@ -1593,13 +1563,6 @@ PluginComponent {
         return true;
     }
 
-    function isDesktopIdPinned(desktopId) {
-        if (!desktopId)
-            return false;
-        const pinned = SessionData.barPinnedApps || [];
-        return pinned.some(id => norm(id) === norm(desktopId) || norm(id) === norm(Paths.moddedAppId(String(desktopId))));
-    }
-
     // App-specific actions are rendered by TrayMenuContent inside the same
     // popup. These are the dock-style footer actions shown below them.
     function contextActionsFor(entry) {
@@ -1654,12 +1617,9 @@ PluginComponent {
             property real triggerBarSpacing: 0
 
             readonly property var entryWindows: currentEntry?.windows || []
-            readonly property bool entryPinned: root.isEntryPinned(currentEntry)
-            readonly property bool canPin: !!root.canonicalPinnedIdForEntry(currentEntry)
             readonly property bool hasTrayItem: !!currentEntry?.trayItem
             readonly property var trayMenuHandle: currentEntry?.trayItem?.menu ?? null
             readonly property var actions: root.contextActionsFor(currentEntry)
-            readonly property int menuHeight: Math.max(34, menuColumn.implicitHeight + Theme.spacingS * 2)
 
             Timer {
                 id: trayActionCloseTimer
@@ -2127,8 +2087,8 @@ PluginComponent {
                         columns: overflowRect.dims.columns
                         columnSpacing: overflowRect.dims.spacing
                         rowSpacing: overflowRect.dims.spacing
-                        height: overflowRect.dims.rows * overflowRect.dims.tileHeight
-                            + Math.max(0, overflowRect.dims.rows - 1) * overflowRect.dims.spacing
+                        height: overflowRect.dims.contentRows * overflowRect.dims.tileHeight
+                            + Math.max(0, overflowRect.dims.contentRows - 1) * overflowRect.dims.spacing
 
                         Repeater {
                             model: overflowWindow.entries
@@ -2411,10 +2371,7 @@ PluginComponent {
                     return SettingsData.getBarBounds(menuWindow.screen, root.barThickness + root.barSpacing, barPosition, root.barConfig);
                 }
 
-                property real barX: barBounds.x
                 property real barY: barBounds.y
-                property real barWidth: barBounds.width
-                property real barHeight: barBounds.height
 
                 readonly property int barPosition: root.axis?.edge === "left" ? 2 : (root.axis?.edge === "right" ? 3 : (root.axis?.edge === "top" ? 0 : 1))
                 readonly property var adjacentBarInfo: menuRoot.parentScreen ? SettingsData.getAdjacentBarInfo(menuRoot.parentScreen, barPosition, root.barConfig) : ({
@@ -2905,12 +2862,16 @@ PluginComponent {
 
     function overflowMenuDimensions(count) {
         const total = Math.max(1, Number(count) || 0);
-        const rows = Math.max(1, Math.min(root.overflowMenuMaxRows, Math.ceil(total / root.overflowMenuColumns)));
+        const contentRows = Math.max(1, Math.ceil(total / root.overflowMenuColumns));
+        const rows = Math.min(root.overflowMenuMaxRows, contentRows);
         const innerWidth = root.overflowMenuWidth - root.overflowMenuPadding * 2;
         const tileWidth = (innerWidth - root.overflowMenuSpacing * (root.overflowMenuColumns - 1)) / root.overflowMenuColumns;
         return {
             "columns": root.overflowMenuColumns,
             "rows": rows,
+            // Rows needed to hold every entry; taller than `rows` means the
+            // Flickable scrolls inside the capped window height.
+            "contentRows": contentRows,
             "width": root.overflowMenuWidth,
             "tileWidth": tileWidth,
             "tileHeight": root.overflowMenuTileHeight,
@@ -3884,8 +3845,11 @@ PluginComponent {
     function rescanTrayPids() {
         if (!CompositorService.isNiri)
             return;
-        if (!trayPidScanner.running)
-            trayPidScanner.running = true;
+        if (trayPidScanner.running) {
+            root.trayPidScanDirty = true;
+            return;
+        }
+        trayPidScanner.running = true;
     }
 
     function parseTrayScan(text) {

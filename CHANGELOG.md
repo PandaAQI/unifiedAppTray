@@ -3,6 +3,26 @@
 本项目格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.7.1] — 2026-12-29
+
+修复工作区过滤与溢出菜单两处交互缺陷，清理 2.7 之前遗留的死代码。
+
+### 修复
+
+- 「只显示当前工作区」切换工作区后不重算：给 `windowGroups` 绑定补上
+  `_workspaceTrigger` 依赖，切工作区立即刷新窗口列表。
+- 溢出菜单超过 12 项时被截断且滚不动：弹窗可视高度仍封顶 6 行，网格和
+  Flickable 内容高度改按全部条目行数计算，13 项以上可以滚动查看。
+- 托盘 PID 扫描：托盘项变化改为 400ms 防抖；扫描进行中收到新变化会在
+  结束后补扫一次，不再直接丢弃；扫描进程非零退出时写警告日志。
+
+### 清理
+
+- 移除未使用的旧托盘着色属性（`trayIconTint*`）、`isDesktopIdPinned`、
+  右键菜单的 `entryPinned` / `canPin` / `menuHeight` 以及菜单窗口未用的
+  `barX` / `barWidth` / `barHeight`。
+- README 配置表补齐 `indicatorSide`，托盘扫描说明同步防抖行为。
+
 ## [2.7.0] — 2026-12-25
 
 统一应用托盘改为单胶囊 + 应用三态；所有设置键保留，旧配置继续可用。

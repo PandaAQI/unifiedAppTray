@@ -8,3 +8,5 @@
 # local test scratch
 node_modules/
 *.log
+__pycache__/
+*.pyc
